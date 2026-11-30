@@ -85,10 +85,10 @@ test('push notifications can be turned off for the whole account', function () {
     $this->actingAs($partner);
     Livewire::test('pages::settings.profile')
         ->assertSee('Powiadomienia push')
-        ->assertSee('Na tym urządzeniu')
+        ->assertSeeHtml('pushToggle(')
         ->set('pushEnabled', false)
         ->assertSee('Wyłączone na wszystkich Twoich urządzeniach')
-        ->assertDontSee('Na tym urządzeniu');
+        ->assertDontSeeHtml('pushToggle(');
 
     expect($partner->fresh()->push_enabled)->toBeFalse();
 
