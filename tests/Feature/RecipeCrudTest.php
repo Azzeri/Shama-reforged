@@ -308,6 +308,31 @@ test('ingredients are saved with one amount for the whole recipe, the servings, 
         ->and($pivot->amount_me)->toBeNull();
 });
 
+test('"to taste" is saved without an amount and "cm" like any other unit', function () {
+    $this->actingAs(User::factory()->create());
+
+    Livewire::test('recipe.form')
+        ->set('recipeName', 'Zupa imbirowa')
+        ->set('recipeIngredients.0.name', 'Sól')
+        ->set('recipeIngredients.0.amount', '5')
+        ->set('recipeIngredients.0.unit', 'to_taste')
+        ->call('addIngredient')
+        ->set('recipeIngredients.1.name', 'Imbir')
+        ->set('recipeIngredients.1.amount', '3')
+        ->set('recipeIngredients.1.unit', 'cm')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $recipe = Recipe::query()->where('name', 'Zupa imbirowa')->firstOrFail();
+    $salt = $recipe->ingredients->firstWhere('name', 'Sól')->pivot;
+    $ginger = $recipe->ingredients->firstWhere('name', 'Imbir')->pivot;
+
+    expect([$salt->amount, $salt->unit])->toBe([null, 'to_taste'])
+        ->and([$ginger->amount, $ginger->unit])->toEqual([3.0, 'cm']);
+
+    $this->get(route('recipes.show', $recipe))->assertSee('do smaku')->assertSee('3 cm');
+});
+
 test('an ingredient amount without a valid unit discards the amount and the unit', function () {
     $this->actingAs(User::factory()->create());
 

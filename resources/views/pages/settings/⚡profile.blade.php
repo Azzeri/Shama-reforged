@@ -155,6 +155,24 @@ new class extends Component {
                 </span>
                 <x-ui.chevron-right class="size-4" />
             </a>
+            {{-- Per device (localStorage), applied by the script in partials/head. --}}
+            <div x-data="{ theme: window.currentTheme?.() ?? 'system' }" class="px-4 py-3 min-h-[60px] space-y-2.5">
+                <div class="flex items-center gap-3.5">
+                    <svg class="size-5 shrink-0 text-ink-soft" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+                    <span class="flex-1 min-w-0">
+                        <span id="appearance-label" class="block text-[16px] font-medium text-ink">{{ __('Appearance') }}</span>
+                        <span class="block text-[13px] text-muted">{{ __('On this device') }}</span>
+                    </span>
+                </div>
+                <div role="radiogroup" aria-labelledby="appearance-label" class="flex rounded-[14px] bg-sand p-1 gap-1">
+                    @foreach (['system' => __('Automatic'), 'light' => __('Light'), 'dark' => __('Dark')] as $themeValue => $themeLabel)
+                    <button type="button" role="radio" x-on:click="theme = '{{ $themeValue }}'; window.setTheme('{{ $themeValue }}')"
+                        x-bind:aria-checked="theme === '{{ $themeValue }}' ? 'true' : 'false'"
+                        x-bind:class="theme === '{{ $themeValue }}' ? 'bg-surface text-ink shadow-[0_1px_2px_rgba(31,27,22,0.12)] font-semibold' : 'text-muted font-medium'"
+                        class="flex-1 min-w-0 h-9 rounded-[10px] px-2 text-[14px] truncate transition-colors">{{ $themeLabel }}</button>
+                    @endforeach
+                </div>
+            </div>
             @if (\App\Support\Push\PushNotifier::enabled())
             <div class="px-4 py-3 min-h-[60px]">
                 <label class="flex items-center gap-3.5 cursor-pointer">

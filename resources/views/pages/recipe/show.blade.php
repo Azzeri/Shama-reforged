@@ -221,6 +221,8 @@ new #[Layout('layouts::app')] class extends Component {
                     @if (($grams = $ingredient->gramsFor($pivot->unit, $total)) !== null && $pivot->unit !== 'g')
                     <div class="text-[11.5px] text-muted" x-text="grams({{ $grams }})"></div>
                     @endif
+                    @elseif ($pivot->unit === \App\Models\RecipeIngredientAssignment::UNIT_TO_TASTE)
+                    <span class="text-[15px] text-muted">{{ Quantity::unitLabel($pivot->unit) }}</span>
                     @elseif (filled($pivot->quantity))
                     <span class="text-[15px] text-ink">{{ $pivot->quantity }}</span>
                     @endif

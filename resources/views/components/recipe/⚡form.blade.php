@@ -254,16 +254,20 @@ new class extends Component {
     }
 
     /** Tapping the selected chip again clears it (back to "not set"). */
-    public function setPackable(bool $packable): void
-    {
-        $this->packable = $this->packable === $packable ? null : $packable;
-    }
 
     public function toggleTag(int $tagId): void
     {
         $this->recipeTags = in_array($tagId, $this->recipeTags)
             ? array_values(array_diff($this->recipeTags, [$tagId]))
             : [...$this->recipeTags, $tagId];
+    }
+
+    /** "To taste" has no amount: clear what was typed so the field does not pretend otherwise. */
+    public function updatedRecipeIngredients(mixed $value, string $key): void
+    {
+        if (str_ends_with($key, '.unit') && $value === RecipeIngredientAssignment::UNIT_TO_TASTE) {
+            $this->recipeIngredients[(int) $key]['amount'] = '';
+        }
     }
 
     public function addIngredient(): void
@@ -300,7 +304,9 @@ new class extends Component {
         ));
 
         foreach ($this->recipeIngredients as $index => $item) {
-            $this->recipeIngredients[$index]['amount'] = str_replace(',', '.', trim((string) ($item['amount'] ?? '')));
+            $this->recipeIngredients[$index]['amount'] = ($item['unit'] ?? '') === RecipeIngredientAssignment::UNIT_TO_TASTE
+                ? ''
+                : str_replace(',', '.', trim((string) ($item['amount'] ?? '')));
         }
 
         $this->validate([
@@ -336,11 +342,12 @@ new class extends Component {
             foreach ($this->recipeIngredients as $item) {
                 $name = Str::ucfirst(trim($item['name']));
                 $ingredient = Ingredient::findOrCreateByName($name);
-                $hasAmount = $item['amount'] !== '' && in_array($item['unit'] ?? '', RecipeIngredientAssignment::UNITS, true);
+                $toTaste = ($item['unit'] ?? '') === RecipeIngredientAssignment::UNIT_TO_TASTE;
+                $hasAmount = ! $toTaste && $item['amount'] !== '' && in_array($item['unit'] ?? '', RecipeIngredientAssignment::AMOUNT_UNITS, true);
 
                 $sync[$ingredient->id] = [
                     'amount' => $hasAmount ? (float) $item['amount'] : null,
-                    'unit' => $hasAmount ? $item['unit'] : null,
+                    'unit' => $hasAmount || $toTaste ? $item['unit'] : null,
                     'is_optional' => (bool) ($item['optional'] ?? false),
                     'substitute' => trim($item['substitute'] ?? '') ?: null,
                 ];
@@ -403,19 +410,9 @@ new class extends Component {
         </div>
     </div>
 
-    <fieldset>
-        <legend class="{{ $label }}">{{ __('Semi-product') }}</legend>
-        <div class="flex flex-wrap gap-2">
-            <x-ui.chip :active="$semiProduct" wire:click="$toggle('semiProduct')">{{ __('This is a semi-product') }}</x-ui.chip>
-        </div>
-        <p class="mt-1.5 text-[12.5px] leading-snug text-muted">
-            @if ($semiProduct)
-            {{ __('It cannot be added to the meal plan and needs no labels. Link it to an ingredient to use it in other recipes.') }}
-            @else
-            {{ __('Mark it for a sauce, dough or stock that is only used in other recipes.') }}
-            @endif
-        </p>
-    </fieldset>
+    <x-ui.switch-row wire:model.live="semiProduct" :label="__('Semi-product')">
+        <x-slot:icon><x-icon.pantry class="size-[18px]" /></x-slot:icon>
+    </x-ui.switch-row>
 
     @if (! $semiProduct)
     <fieldset>
@@ -448,22 +445,10 @@ new class extends Component {
         </div>
     </fieldset>
 
-    <fieldset>
-        <legend class="{{ $label }}">{{ __('For packing') }}</legend>
-        <div class="flex flex-wrap gap-2">
-            <x-ui.chip :active="$packable === true" wire:click="setPackable(true)">{{ __('Yes, can be taken along') }}</x-ui.chip>
-            <x-ui.chip :active="$packable === false" wire:click="setPackable(false)">{{ __('No') }}</x-ui.chip>
-        </div>
-        <p @class(['mt-1.5 text-[12.5px] leading-snug', 'text-gold-dark' => $packable === null, 'text-muted' => $packable !== null])>
-            @if ($packable === null)
-            {{ __('Not set: the recipe will be on the “To fill in” list.') }}
-            @elseif ($packable)
-            {{ __('Shows up with the “for packing” filter.') }}
-            @else
-            {{ __('Not suitable for taking along.') }}
-            @endif
-        </p>
-    </fieldset>
+    {{-- Untouched (null) the switch shows off, but the recipe stays on the "to fill in" list until it is switched once. --}}
+    <x-ui.switch-row wire:model.live="packable" :label="__('For packing')">
+        <x-slot:icon><x-icon.bag class="size-[18px]" /></x-slot:icon>
+    </x-ui.switch-row>
     @endif
 
     <div class="hidden lg:block space-y-5 border-t border-line pt-5">
@@ -502,7 +487,7 @@ new class extends Component {
         <div class="{{ $label }}">{{ __('Ingredients') }} <span class="normal-case tracking-normal font-normal">· {{ __('for :servings', ['servings' => Recipe::servingsLabel($servings)]) }}</span></div>
         <div class="rounded-[20px] border border-line bg-surface divide-y divide-divider">
             @foreach ($recipeIngredients as $index => $item)
-            <div wire:key="ingredient-row-{{ $index }}" class="px-3.5 py-3 space-y-2 lg:grid lg:grid-cols-[minmax(0,1fr)_76px_76px_auto_150px_40px] lg:items-center lg:gap-2 lg:space-y-0 lg:py-2.5">
+            <div wire:key="ingredient-row-{{ $index }}" class="px-3.5 py-3 space-y-2 lg:grid lg:grid-cols-[minmax(0,1fr)_76px_104px_auto_150px_40px] lg:items-center lg:gap-2 lg:space-y-0 lg:py-2.5">
                 <div class="flex items-center gap-2 lg:contents">
                     @php
                         $isActive = $activeRow === $index;
@@ -550,10 +535,11 @@ new class extends Component {
                 </div>
                 <div class="flex items-center gap-2 lg:contents">
                     <label for="ingredient-{{ $index }}-amount" class="sr-only">{{ __('Amount') }}</label>
-                    <input id="ingredient-{{ $index }}-amount" type="text" inputmode="decimal" enterkeyhint="next" wire:model="recipeIngredients.{{ $index }}.amount" placeholder="{{ __('Amount') }}"
-                        class="lg:order-2 w-20 lg:w-full h-10 rounded-[10px] border border-field bg-field-bg px-2.5 text-base text-ink focus:outline-none focus:border-ink focus:ring-1 focus:ring-ink" />
+                    @php $toTaste = ($item['unit'] ?? '') === RecipeIngredientAssignment::UNIT_TO_TASTE; @endphp
+                    <input id="ingredient-{{ $index }}-amount" type="text" inputmode="decimal" enterkeyhint="next" wire:model="recipeIngredients.{{ $index }}.amount" placeholder="{{ $toTaste ? '—' : __('Amount') }}" @disabled($toTaste)
+                        class="lg:order-2 disabled:opacity-50 w-20 lg:w-full h-10 rounded-[10px] border border-field bg-field-bg px-2.5 text-base text-ink focus:outline-none focus:border-ink focus:ring-1 focus:ring-ink" />
                     <label for="ingredient-{{ $index }}-unit" class="sr-only">{{ __('Unit') }}</label>
-                    <select id="ingredient-{{ $index }}-unit" wire:model="recipeIngredients.{{ $index }}.unit" class="lg:order-3 w-[4.75rem] lg:w-full h-10 rounded-[10px] border border-field bg-field-bg px-2 text-base text-ink">
+                    <select id="ingredient-{{ $index }}-unit" wire:model.live="recipeIngredients.{{ $index }}.unit" class="lg:order-3 w-[6.5rem] lg:w-full h-10 rounded-[10px] border border-field bg-field-bg px-2 text-base text-ink">
                         @foreach (RecipeIngredientAssignment::UNITS as $unit)
                         <option value="{{ $unit }}">{{ \App\Support\ShoppingList\Quantity::unitLabel($unit) }}</option>
                         @endforeach
@@ -565,19 +551,19 @@ new class extends Component {
                     </button>
                 </div>
                 @if ($item['showSubstitute'] || filled($item['substitute']))
-                <div class="flex items-center gap-2 lg:order-5">
+                <div class="flex items-center gap-2 lg:hidden">
                     <label for="ingredient-{{ $index }}-substitute" class="text-[13px] text-muted">{{ __('or') }}:</label>
                     <input id="ingredient-{{ $index }}-substitute" type="text" wire:model="recipeIngredients.{{ $index }}.substitute" placeholder="{{ __('e.g. hummus') }}"
                         class="flex-1 min-w-0 h-10 rounded-[10px] border border-field bg-field-bg px-2.5 text-base text-ink focus:outline-none focus:border-ink focus:ring-1 focus:ring-ink" />
                 </div>
                 @else
                 <button type="button" wire:click="$set('recipeIngredients.{{ $index }}.showSubstitute', true)" class="lg:hidden h-8 text-[13px] font-medium text-ink-soft">+ {{ __('substitute') }}</button>
+                @endif
                 <div class="hidden lg:block lg:order-5">
                     <label for="ingredient-{{ $index }}-substitute-desktop" class="sr-only">{{ __('substitute') }}</label>
                     <input id="ingredient-{{ $index }}-substitute-desktop" type="text" wire:model="recipeIngredients.{{ $index }}.substitute" placeholder="{{ __('or') }}: {{ __('substitute') }}"
                         class="w-full h-10 rounded-[10px] border border-field bg-field-bg px-2.5 text-base text-ink placeholder:text-muted focus:outline-none focus:border-ink focus:ring-1 focus:ring-ink" />
                 </div>
-                @endif
                 @if (filled($item['original'] ?? null) && trim((string) $item['amount']) === '')
                 <p class="lg:order-7 lg:col-span-6 text-[12.5px] leading-snug text-muted">{{ __('In the original: “:text” — enter an amount or leave it empty.', ['text' => $item['original']]) }}</p>
                 @endif

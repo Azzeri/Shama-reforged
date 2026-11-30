@@ -31,7 +31,7 @@ class Ingredient extends Model
      * Units that can have a gram equivalent set per ingredient (e.g. 1 pcs
      * of egg = 50 g). Weight units themselves are excluded.
      */
-    public const WEIGHABLE_UNITS = ['pcs', 'pack', 'tbsp', 'tsp', 'cup', 'can', 'bunch', 'ml', 'l'];
+    public const WEIGHABLE_UNITS = ['pcs', 'pack', 'tbsp', 'tsp', 'cup', 'can', 'bunch', 'cm', 'ml', 'l'];
 
     /**
      * When this ingredient needs to be bought, relative to when it's used.

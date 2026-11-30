@@ -197,8 +197,8 @@ it('marks a recipe as a semi-product in the recipe form', function () {
     Livewire::test('recipe.form', ['recipe' => $this->stockRecipe])
         ->assertSee('Posiłek')
         ->set('semiProduct', true)
-        ->assertSee('Nie da się go dodać do planu posiłków')
-        ->assertDontSee('Na wynos')
+        ->assertDontSee('Główny składnik')
+        ->assertDontSee('Do spakowania')
         ->call('save');
 
     expect($this->stockRecipe->fresh()->is_semi_product)->toBeTrue();

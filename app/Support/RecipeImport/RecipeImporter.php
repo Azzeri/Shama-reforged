@@ -338,6 +338,7 @@ class RecipeImporter
         $text = trim(preg_replace('/\s+/u', ' ', strtr($line, ['½' => ' 1/2', '¼' => ' 1/4', '¾' => ' 3/4', '⅓' => ' 1/3'])));
         $text = preg_replace('/(?<=\s|^)(pół|pol)(?=\s)/iu', '1/2', $text);
         [$amount, $unit, $name] = $this->splitAmount($text);
+        $toTaste = $amount === null && preg_match('/\bdo smaku$/iu', $name);
 
         // "szczypta soli", "sól do smaku", "świeża dynia - np. piżmowa" → "soli" / "sól" / "świeża dynia"
         $name = trim(preg_replace('/\s+-\s.*$|\s+(po|ok\.?|około)$/u', '', $name)) ?: $name;
@@ -350,8 +351,8 @@ class RecipeImporter
         return [
             'name' => $existing?->name ?? Str::ucfirst($name),
             'amount' => $amount !== null ? rtrim(rtrim(number_format($amount, 2, '.', ''), '0'), '.') : '',
-            'unit' => $unit ?? 'g',
-            'original' => $amount === null ? $line : null,
+            'unit' => $toTaste ? RecipeIngredientAssignment::UNIT_TO_TASTE : ($unit ?? 'g'),
+            'original' => $amount === null && ! $toTaste ? $line : null,
             'isNew' => $existing === null,
         ];
     }

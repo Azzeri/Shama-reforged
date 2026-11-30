@@ -684,5 +684,17 @@
     "Semi-product": "Półprodukt",
     "This is a semi-product": "To jest półprodukt",
     "It cannot be added to the meal plan and needs no labels. Link it to an ingredient to use it in other recipes.": "Nie da się go dodać do planu posiłków i nie potrzebuje etykiet. Powiąż go ze składnikiem, żeby używać go w innych przepisach.",
-    "Mark it for a sauce, dough or stock that is only used in other recipes.": "Zaznacz dla sosu, ciasta czy bulionu, który służy tylko jako część innych przepisów."
+    "Mark it for a sauce, dough or stock that is only used in other recipes.": "Zaznacz dla sosu, ciasta czy bulionu, który służy tylko jako część innych przepisów.",
+    "Appearance": "Wygląd",
+    "Automatic": "Automatycznie",
+    "Light": "Jasny",
+    "Dark": "Ciemny",
+    "to taste": "do smaku",
+    ":count serving to the freezer|:count servings to the freezer": ":count porcja do zamrażarki|:count porcje do zamrażarki|:count porcji do zamrażarki",
+    "in the freezer: :servings": "w zamrażarce: :servings",
+    "In the freezer: :servings. Nothing goes on the shopping list.": "W zamrażarce: :servings. Nic nie trafi na listę zakupów.",
+    "Freezing the rest": "Zamrażam resztę",
+    ":servings go to the freezer, ready for later meals.": "Do zamrażarki: :servings, na kolejne posiłki.",
+    "The servings not eaten on the chosen days go to the freezer.": "Porcje, których nie zjecie w wybrane dni, trafią do zamrażarki.",
+    "Nothing left to freeze: all servings are planned.": "Nie ma czego mrozić: wszystkie porcje są zaplanowane."
 }

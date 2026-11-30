@@ -144,7 +144,7 @@
             <label for="{{ $prefix }}yield" class="flex-1 text-[14px] text-ink">{{ __('The recipe makes') }}</label>
             <input id="{{ $prefix }}yield" type="text" inputmode="decimal" wire:model="yieldAmount" placeholder="{{ __('e.g. 1500') }}" class="w-24 h-10 rounded-[10px] border border-field bg-field-bg px-2.5 text-right text-base text-ink focus:outline-none focus:border-ink focus:ring-1 focus:ring-ink" />
             <select wire:model="yieldUnit" aria-label="{{ __('Unit') }}" class="h-10 rounded-[10px] border border-field bg-field-bg px-2 text-base text-ink">
-                @foreach (\App\Models\RecipeIngredientAssignment::UNITS as $unitOption)
+                @foreach (\App\Models\RecipeIngredientAssignment::AMOUNT_UNITS as $unitOption)
                 <option value="{{ $unitOption }}">{{ \App\Support\ShoppingList\Quantity::unitLabel($unitOption) }}</option>
                 @endforeach
             </select>

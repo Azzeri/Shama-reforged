@@ -27,6 +27,7 @@ class Quantity
         'puszka' => 'can', 'puszki' => 'can', 'puszek' => 'can',
         'pęczek' => 'bunch', 'pęczki' => 'bunch', 'pęczków' => 'bunch',
         'litr' => 'l', 'litry' => 'l', 'litrów' => 'l',
+        'centymetr' => 'cm', 'centymetry' => 'cm', 'centymetrów' => 'cm', 'cm.' => 'cm',
     ];
 
     /**
@@ -93,6 +94,7 @@ class Quantity
             'cup' => __('cup'),
             'can' => __('can'),
             'bunch' => __('bunch'),
+            'to_taste' => __('to taste'),
             default => $unit,
         };
     }

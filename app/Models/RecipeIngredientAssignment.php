@@ -26,7 +26,13 @@ class RecipeIngredientAssignment extends Pivot
      * convertible to one another, grouping for totals only ever merges exact
      * matches.
      */
-    public const UNITS = ['g', 'kg', 'ml', 'l', 'pcs', 'pack', 'tbsp', 'tsp', 'cup', 'can', 'bunch'];
+    /** "Do smaku": no amount, nothing to count on the shopping list. */
+    public const UNIT_TO_TASTE = 'to_taste';
+
+    public const UNITS = ['g', 'kg', 'ml', 'l', 'pcs', 'pack', 'tbsp', 'tsp', 'cup', 'can', 'bunch', 'cm', self::UNIT_TO_TASTE];
+
+    /** Units that go with a number (everything but "to taste"). */
+    public const AMOUNT_UNITS = ['g', 'kg', 'ml', 'l', 'pcs', 'pack', 'tbsp', 'tsp', 'cup', 'can', 'bunch', 'cm'];
 
     protected function casts(): array
     {
@@ -62,6 +68,10 @@ class RecipeIngredientAssignment extends Pivot
 
         if ($amount !== null && $this->unit) {
             return Quantity::format(round($amount * $factor, 2), $this->unit);
+        }
+
+        if ($this->unit === self::UNIT_TO_TASTE) {
+            return Quantity::unitLabel(self::UNIT_TO_TASTE);
         }
 
         return filled($this->quantity) ? $this->quantity : null;

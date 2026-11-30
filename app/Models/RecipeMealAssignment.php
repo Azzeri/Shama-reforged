@@ -17,6 +17,9 @@ use Illuminate\Database\Eloquent\Relations\Pivot;
  * skip_shopping ("have it ready", e.g. a portion from the freezer): the entry
  * stays in the plan but puts nothing on the shopping list, whatever its mode.
  *
+ * frozen_portions: a "full" entry whose rest went to the freezer — servings
+ * frozen, counted as freezer stock (see App\Support\MealPlan\Freezer).
+ *
  * semi_choices: how the recipe's semi-products are obtained for this meal
  * (ingredient id => buy | make | have), see App\Support\MealPlan\SemiProducts.
  */
@@ -34,19 +37,31 @@ class RecipeMealAssignment extends Pivot
 
     public $incrementing = true;
 
-    protected $fillable = ['recipe_id', 'meal_id', 'mode', 'skip_shopping', 'semi_choices', 'cooked_from_id'];
+    protected $fillable = ['recipe_id', 'meal_id', 'mode', 'skip_shopping', 'frozen_portions', 'semi_choices', 'cooked_from_id'];
 
     protected $attributes = ['skip_shopping' => false];
 
     protected function casts(): array
     {
-        return ['skip_shopping' => 'boolean', 'semi_choices' => 'array'];
+        return ['skip_shopping' => 'boolean', 'frozen_portions' => 'integer', 'semi_choices' => 'array'];
     }
 
     /** "mam gotowe · bez zakupów" */
     public static function readyCaption(): string
     {
         return __('have it ready').' · '.__('no shopping');
+    }
+
+    /** "gotowanie · 6 porcji · 2 porcje do zamrażarki" under a recipe cooked whole. */
+    public static function cookingCaption(Recipe $recipe, ?int $frozenPortions): string
+    {
+        $caption = __('cooking').' · '.Recipe::servingsLabel((int) $recipe->servings);
+
+        if ($frozenPortions) {
+            $caption .= ' · '.trans_choice(':count serving to the freezer|:count servings to the freezer', $frozenPortions);
+        }
+
+        return $caption;
     }
 
     public function recipe(): BelongsTo

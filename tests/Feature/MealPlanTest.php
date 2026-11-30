@@ -7,6 +7,7 @@ use App\Models\Recipe;
 use App\Models\RecipeMealAssignment;
 use App\Models\ShoppingListItem;
 use App\Models\User;
+use App\Support\MealPlan\Freezer;
 use Illuminate\Support\Carbon;
 use Livewire\Livewire;
 
@@ -237,4 +238,42 @@ test('leftover days cannot be switched to "have it ready"', function () {
     $page->call('toggleSkipShopping', $leftover->id);
 
     expect($leftover->fresh()->skip_shopping)->toBeFalse();
+});
+
+test('cooking the whole recipe can freeze the rest, and the freezer stock is offered as "have it ready"', function () {
+    $recipe = Recipe::query()->create(['name' => 'Gulasz', 'servings' => 8]);
+
+    Livewire::test('pages::meal.day-edit', ['date' => '2026-11-21'])
+        ->call('openRecipePicker', 'dinner')
+        ->call('chooseRecipe', $recipe->id)
+        ->call('setMode', 'full')
+        ->call('toggleLeftoverDate', '2026-11-22')
+        ->set('freezeRest', true)
+        ->assertSee('Do zamrażarki: 4 porcje')
+        ->call('addChosenRecipe')
+        ->assertSee('gotowanie · 8 porcji · 4 porcje do zamrażarki');
+
+    expect(RecipeMealAssignment::query()->where('mode', 'full')->value('frozen_portions'))->toBe(4);
+
+    // Later: the recipe shows its stock and starts on "have it ready"; each such meal takes 2 servings out.
+    $page = Livewire::test('pages::meal.day-edit', ['date' => '2026-11-26'])
+        ->call('openRecipePicker', 'lunch')
+        ->assertSee('w zamrażarce: 4 porcje')
+        ->call('chooseRecipe', $recipe->id)
+        ->assertSet('chosenMode', 'ready')
+        ->call('addChosenRecipe');
+
+    expect(Freezer::stockOf($recipe->id))->toBe(2);
+
+    Livewire::test('pages::meal.day-edit', ['date' => '2026-11-27'])
+        ->call('openRecipePicker', 'lunch')
+        ->call('chooseRecipe', $recipe->id)
+        ->call('addChosenRecipe');
+
+    expect(Freezer::stockOf($recipe->id))->toBe(0);
+
+    Livewire::test('pages::meal.day-edit', ['date' => '2026-11-28'])
+        ->call('openRecipePicker', 'lunch')
+        ->call('chooseRecipe', $recipe->id)
+        ->assertSet('chosenMode', 'single');
 });

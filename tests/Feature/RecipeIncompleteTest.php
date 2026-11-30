@@ -29,20 +29,22 @@ test('a new recipe starts with "for packing" not set', function () {
     expect(Recipe::query()->where('name', 'Owsianka')->value('packable'))->toBeNull();
 });
 
-test('the form sets "for packing" to yes or no, and tapping the chosen one again clears it', function () {
+test('the "for packing" switch in the form sets packing to yes or no', function () {
     $recipe = Recipe::query()->create(['name' => 'Pierogi']);
 
     Livewire::test('recipe.form', ['recipe' => $recipe])
-        ->call('setPackable', false)
-        ->assertSet('packable', false)
+        ->assertSet('packable', null)
+        ->set('packable', false)
         ->call('save');
 
     expect($recipe->fresh()->packable)->toBeFalse();
 
     Livewire::test('recipe.form', ['recipe' => $recipe->fresh()])
         ->assertSet('packable', false)
-        ->call('setPackable', false)
-        ->assertSet('packable', null);
+        ->set('packable', true)
+        ->call('save');
+
+    expect($recipe->fresh()->packable)->toBeTrue();
 });
 
 test('the page lists active recipes missing a label, with counts per missing field', function () {

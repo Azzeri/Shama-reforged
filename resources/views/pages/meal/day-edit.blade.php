@@ -5,6 +5,7 @@ use App\Models\Recipe;
 use App\Models\RecipeMealAssignment;
 use App\Models\ShoppingListItem;
 use App\Models\Tag;
+use App\Support\MealPlan\Freezer;
 use App\Support\MealPlan\SemiProducts;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
@@ -28,6 +29,10 @@ use Livewire\Component;
  * A recipe with semi-products (ingredients that have their own recipe) also
  * asks, per semi-product, whether it is bought ready, made at home or already
  * there; that choice belongs to this one meal.
+ *
+ * Cooking the whole recipe can freeze the servings not eaten on the chosen
+ * days; recipes with servings in the freezer then start on "have it ready"
+ * (see App\Support\MealPlan\Freezer).
  */
 new #[Layout('layouts::app')] class extends Component {
     /** Meal types shown only when they already have content or were added by hand. */
@@ -68,6 +73,9 @@ new #[Layout('layouts::app')] class extends Component {
 
     /** @var list<string> Y-m-d */
     public array $leftoverDates = [];
+
+    /** Step 2, cooking the whole recipe: the servings not eaten on the chosen days go to the freezer. */
+    public bool $freezeRest = false;
 
     /** Step 2: ingredient id => buy | make | have for the chosen recipe's semi-products. */
     public array $semiChoices = [];
@@ -114,7 +122,7 @@ new #[Layout('layouts::app')] class extends Component {
                     // Leftovers never need shopping, so there is nothing to switch.
                     'canSkip' => $recipe->pivot->mode !== RecipeMealAssignment::MODE_LEFTOVER,
                     'caption' => $recipe->pivot->skip_shopping ? RecipeMealAssignment::readyCaption() : match ($recipe->pivot->mode) {
-                        RecipeMealAssignment::MODE_FULL => implode(' · ', array_filter([__('cooking') . ' · ' . Recipe::servingsLabel((int) $recipe->servings), SemiProducts::caption($recipe)])),
+                        RecipeMealAssignment::MODE_FULL => implode(' · ', array_filter([RecipeMealAssignment::cookingCaption($recipe, $recipe->pivot->frozen_portions), SemiProducts::caption($recipe)])),
                         RecipeMealAssignment::MODE_LEFTOVER => ($cookingDates->has($recipe->pivot->cooked_from_id)
                             ? Meal::fromDayLabel($cookingDates[$recipe->pivot->cooked_from_id])
                             : __('leftovers')) . ' · ' . __('no shopping'),
@@ -251,13 +259,13 @@ new #[Layout('layouts::app')] class extends Component {
         }
 
         $this->pickingType = $type;
-        $this->reset('recipeSearch', 'chosenRecipeId', 'leftoverDates', 'semiChoices');
+        $this->reset('recipeSearch', 'chosenRecipeId', 'leftoverDates', 'semiChoices', 'freezeRest');
         $this->chosenMode = RecipeMealAssignment::MODE_SINGLE;
     }
 
     public function closeRecipePicker(): void
     {
-        $this->reset('pickingType', 'recipeSearch', 'chosenRecipeId', 'leftoverDates', 'previewRecipeId', 'semiChoices');
+        $this->reset('pickingType', 'recipeSearch', 'chosenRecipeId', 'leftoverDates', 'previewRecipeId', 'semiChoices', 'freezeRest');
     }
 
     public function previewRecipe(int $recipeId): void
@@ -284,14 +292,16 @@ new #[Layout('layouts::app')] class extends Component {
         }
 
         $this->chosenRecipeId = $recipe->id;
-        $this->chosenMode = RecipeMealAssignment::MODE_SINGLE;
+        // A recipe with servings in the freezer starts on "have it ready".
+        $this->chosenMode = ($this->freezerStock[$recipe->id] ?? 0) >= Recipe::servingsPerMeal() ? self::CHOICE_READY : RecipeMealAssignment::MODE_SINGLE;
         $this->leftoverDates = [];
+        $this->freezeRest = false;
         unset($this->chosenRecipe, $this->chosenSemis);
 
         // Each semi-product starts on what is remembered for this recipe, else on the ingredient's default.
         $this->semiChoices = $this->chosenSemis->mapWithKeys(fn ($ingredient) => [$ingredient->id => SemiProducts::sourceFor($ingredient)])->all();
 
-        if ($recipe->servings <= Recipe::servingsPerMeal() && $this->semiChoices === []) {
+        if ($recipe->servings <= Recipe::servingsPerMeal() && $this->semiChoices === [] && $this->chosenMode === RecipeMealAssignment::MODE_SINGLE) {
             $this->addChosenRecipe();
 
             return;
@@ -302,7 +312,7 @@ new #[Layout('layouts::app')] class extends Component {
 
     public function backToRecipeList(): void
     {
-        $this->reset('chosenRecipeId', 'leftoverDates', 'semiChoices');
+        $this->reset('chosenRecipeId', 'leftoverDates', 'semiChoices', 'freezeRest');
         unset($this->chosenRecipe, $this->chosenSemis);
     }
 
@@ -311,7 +321,21 @@ new #[Layout('layouts::app')] class extends Component {
         if (in_array($mode, [RecipeMealAssignment::MODE_SINGLE, RecipeMealAssignment::MODE_FULL, self::CHOICE_READY], true)) {
             $this->chosenMode = $mode;
             $this->leftoverDates = [];
+            $this->freezeRest = false;
         }
+    }
+
+    /** Servings in the freezer per recipe (recipe id => servings). */
+    #[Computed]
+    public function freezerStock(): array
+    {
+        return Freezer::stock()->all();
+    }
+
+    /** Servings of the chosen recipe left over after the cooking day and the chosen leftover days. */
+    public function restServings(Recipe $recipe): int
+    {
+        return max(0, (int) $recipe->servings - Recipe::servingsPerMeal() * (1 + count($this->leftoverDates)));
     }
 
     public function toggleLeftoverDate(string $date): void
@@ -350,10 +374,14 @@ new #[Layout('layouts::app')] class extends Component {
             ->mapWithKeys(fn ($ingredient) => [$ingredient->id => $this->semiChoices[$ingredient->id] ?? SemiProducts::sourceFor($ingredient)])
             ->all();
 
-        DB::transaction(function () use ($recipe, $type, $mode, $leftoverDates, $ready, $semiChoices) {
+        $frozen = $mode === RecipeMealAssignment::MODE_FULL && ! $ready && $this->freezeRest
+            ? max(0, (int) $recipe->servings - Recipe::servingsPerMeal() * (1 + count($leftoverDates)))
+            : 0;
+
+        DB::transaction(function () use ($recipe, $type, $mode, $leftoverDates, $ready, $semiChoices, $frozen) {
             $cooking = RecipeMealAssignment::query()->firstOrCreate(
                 ['meal_id' => $this->mealFor($this->date, $type)->id, 'recipe_id' => $recipe->id],
-                ['mode' => $mode, 'skip_shopping' => $ready, 'semi_choices' => $semiChoices ?: null],
+                ['mode' => $mode, 'skip_shopping' => $ready, 'frozen_portions' => $frozen ?: null, 'semi_choices' => $semiChoices ?: null],
             );
 
             foreach ($leftoverDates as $date) {
@@ -516,7 +544,7 @@ new #[Layout('layouts::app')] class extends Component {
             <div class="flex items-center justify-between min-h-8">
                 <h2 class="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted">{{ $typeLabel }}</h2>
                 @if (! $hasNote && ! $isEditingNote)
-                <button type="button" wire:click="startEditingNote('{{ $type }}')" aria-label="{{ __('Add a note to: :meal', ['meal' => $typeLabel]) }}" class="-my-1.5 inline-flex h-11 items-center gap-1.5 text-[13px] text-muted">
+                <button type="button" x-data x-on:click="window.primeKeyboard()" wire:click="startEditingNote('{{ $type }}')" aria-label="{{ __('Add a note to: :meal', ['meal' => $typeLabel]) }}" class="-my-1.5 inline-flex h-11 items-center gap-1.5 text-[13px] text-muted">
                     <x-icon.pencil class="size-4" />
                     {{ __('Note') }}
                 </button>
@@ -573,7 +601,7 @@ new #[Layout('layouts::app')] class extends Component {
             <div class="rounded-[14px] border border-line bg-field-bg">
                 <div class="flex items-center gap-2 pl-3 pr-1 min-h-11">
                     <x-icon.note class="size-4 text-muted" />
-                    <button type="button" wire:click="startEditingNote('{{ $type }}')" class="min-w-0 text-left text-[14.5px] text-ink truncate">{{ $row['note'] }}</button>
+                    <button type="button" x-data x-on:click="window.primeKeyboard()" wire:click="startEditingNote('{{ $type }}')" class="min-w-0 text-left text-[14.5px] text-ink truncate">{{ $row['note'] }}</button>
                     <span class="shrink-0 rounded-full bg-sand px-2 py-0.5 text-[11px] text-muted">{{ __('not shopped') }}</span>
                     <span class="flex-1"></span>
                     <button type="button" wire:click="clearNote('{{ $type }}')" class="flex size-10 shrink-0 items-center justify-center text-muted" aria-label="{{ __('Remove note') }}">
@@ -643,6 +671,9 @@ new #[Layout('layouts::app')] class extends Component {
                             @if ($already)
                             <span class="text-[12px] text-muted">{{ __('added') }}</span>
                             @else
+                            @if ($frozenServings = $this->freezerStock[$pickerRecipe->id] ?? 0)
+                            <span class="shrink-0 rounded-full bg-sage-light px-2 py-0.5 text-[11.5px] font-semibold text-forest">{{ __('in the freezer: :servings', ['servings' => Recipe::servingsLabel($frozenServings)]) }}</span>
+                            @endif
                             <span class="shrink-0 text-[12px] text-muted">{{ Recipe::servingsLabel((int) $pickerRecipe->servings) }}</span>
                             @endif
                         </button>
@@ -663,11 +694,19 @@ new #[Layout('layouts::app')] class extends Component {
             $perMeal = Recipe::servingsPerMeal();
             $maxLeftovers = $recipe->maxLeftoverDays();
             $isFull = $chosenMode === RecipeMealAssignment::MODE_FULL;
+            $inFreezer = $this->freezerStock[$recipe->id] ?? 0;
+            $rest = $this->restServings($recipe);
             $modes = [
                 RecipeMealAssignment::MODE_SINGLE => [__('One meal'), __(':portion of :servings go on the shopping list.', ['portion' => $perMeal, 'servings' => Recipe::servingsLabel($recipe->servings)])],
                 RecipeMealAssignment::MODE_FULL => [__('Cooking the whole recipe'), __('Shopping for :servings goes on this day.', ['servings' => Recipe::servingsLabel($recipe->servings)])],
-                self::CHOICE_READY => [__('I already have it ready'), __('E.g. a portion from the freezer. Nothing goes on the shopping list.')],
+                self::CHOICE_READY => [__('I already have it ready'), $inFreezer
+                    ? __('In the freezer: :servings. Nothing goes on the shopping list.', ['servings' => Recipe::servingsLabel($inFreezer)])
+                    : __('E.g. a portion from the freezer. Nothing goes on the shopping list.')],
             ];
+            // Servings-per-meal recipes have no rest to freeze.
+            if ($recipe->servings <= $perMeal) {
+                unset($modes[RecipeMealAssignment::MODE_FULL]);
+            }
         @endphp
         <div class="space-y-3.5">
             <div class="flex items-center gap-2.5 rounded-[14px] bg-cream px-3 py-2.5">
@@ -716,6 +755,15 @@ new #[Layout('layouts::app')] class extends Component {
                     @endforeach
                 </div>
                 <p class="text-[12px] leading-normal text-muted">{{ __('On these days the recipe appears in the plan without extra shopping.') }}</p>
+            </div>
+            @endif
+
+            @if ($isFull)
+            <div class="rounded-[14px] border border-line px-3 py-1">
+                <x-ui.toggle wire:model.live="freezeRest" :label="__('Freezing the rest')"
+                    :hint="$rest > 0
+                        ? ($freezeRest ? __(':servings go to the freezer, ready for later meals.', ['servings' => Recipe::servingsLabel($rest)]) : __('The servings not eaten on the chosen days go to the freezer.'))
+                        : __('Nothing left to freeze: all servings are planned.')" />
             </div>
             @endif
 

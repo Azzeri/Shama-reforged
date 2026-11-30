@@ -299,7 +299,7 @@ class Recipe extends Model
     {
         return $this->belongsToMany(Meal::class, 'recipe_meal_assignments')
             ->using(RecipeMealAssignment::class)
-            ->withPivot('id', 'mode', 'skip_shopping', 'semi_choices', 'cooked_from_id')
+            ->withPivot('id', 'mode', 'skip_shopping', 'frozen_portions', 'semi_choices', 'cooked_from_id')
             ->withTimestamps();
     }
 
