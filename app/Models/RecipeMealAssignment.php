@@ -46,6 +46,23 @@ class RecipeMealAssignment extends Pivot
         return ['skip_shopping' => 'boolean', 'frozen_portions' => 'integer', 'semi_choices' => 'array'];
     }
 
+    /**
+     * A recipe taken out of the plan takes its not-yet-bought rows off the
+     * shopping list. Otherwise, once its meal is deleted too, the rows lose
+     * their meal and would stay on the list for good (doubled on the next
+     * generation when the recipe is planned again).
+     */
+    protected static function booted(): void
+    {
+        static::deleted(function (self $assignment) {
+            ShoppingListItem::query()
+                ->where('meal_id', $assignment->meal_id)
+                ->where('recipe_id', $assignment->recipe_id)
+                ->where(ShoppingListItem::IS_CHECKED_COLUMN, false)
+                ->delete();
+        });
+    }
+
     /** "mam gotowe · bez zakupów" */
     public static function readyCaption(): string
     {

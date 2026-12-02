@@ -163,6 +163,46 @@ test('the old day view redirects to the day editor', function () {
     $this->get('/meals/day/2026-11-18')->assertRedirect(route('meals.day.edit', '2026-11-18'));
 });
 
+test('removing a planned recipe takes its unbought rows off the list, so planning it again does not double it (regression)', function () {
+    $mince = Ingredient::query()->create(['name' => 'Mięso mielone wołowe']);
+    $recipe = Recipe::query()->create(['name' => 'Ragu', 'servings' => 8]);
+    $recipe->ingredients()->attach($mince->id, ['amount' => 750, 'unit' => 'g']);
+    $plan = fn () => Livewire::test('pages::meal.day-edit', ['date' => '2026-11-19'])
+        ->call('openRecipePicker', 'dinner')->call('chooseRecipe', $recipe->id)->call('addChosenRecipe');
+
+    $plan();
+    app(GenerateShoppingList::class)(['2026-11-19']);
+    $assignment = RecipeMealAssignment::query()->sole();
+
+    // Removing the entry also deletes the now empty meal.
+    Livewire::test('pages::meal.day-edit', ['date' => '2026-11-19'])->call('removeEntry', $assignment->id);
+
+    expect(ShoppingListItem::query()->count())->toBe(0);
+
+    $plan();
+    app(GenerateShoppingList::class)(['2026-11-19']);
+
+    expect(ShoppingListItem::query()->count())->toBe(1);
+});
+
+test('generating the list clears stale rows whose meal is gone', function () {
+    $mince = Ingredient::query()->create(['name' => 'Mięso mielone wołowe']);
+    $recipe = Recipe::query()->create(['name' => 'Ragu', 'servings' => 2]);
+    $recipe->ingredients()->attach($mince->id, ['amount' => 500, 'unit' => 'g']);
+    Livewire::test('pages::meal.day-edit', ['date' => '2026-11-19'])
+        ->call('openRecipePicker', 'dinner')->call('chooseRecipe', $recipe->id)->call('addChosenRecipe');
+    app(GenerateShoppingList::class)(['2026-11-19']);
+
+    // A row left behind without its meal (as before the fix) and a manual one.
+    ShoppingListItem::query()->sole()->replicate()->fill(['meal_id' => null])->save();
+    ShoppingListItem::query()->create(['name' => 'Kawa', 'needed_on' => '2026-11-19', 'shopping_list_id' => ShoppingListItem::query()->value('shopping_list_id')]);
+
+    app(GenerateShoppingList::class)(['2026-11-19']);
+
+    expect(ShoppingListItem::query()->where('ingredient_id', $mince->id)->count())->toBe(1)
+        ->and(ShoppingListItem::query()->where('name', 'Kawa')->exists())->toBeTrue();
+});
+
 test('a planned meal of a recipe for 4 puts half of it on the shopping list', function () {
     $tomatoes = Ingredient::query()->create(['name' => 'Pomidory']);
     $recipe = Recipe::query()->create(['name' => 'Zupa pomidorowa', 'servings' => 4]);

@@ -49,8 +49,10 @@ class GenerateShoppingList
         $shoppingList = ShoppingList::main();
 
         return DB::transaction(function () use ($dates, $shoppingList) {
+            // Generated rows: from a meal, or from a recipe whose meal has
+            // been deleted since (meal_id set to null) — those are stale.
             $generated = $shoppingList->items()
-                ->whereNotNull('meal_id')
+                ->where(fn ($query) => $query->whereNotNull('meal_id')->orWhereNotNull('recipe_id'))
                 ->whereIn(ShoppingListItem::NEEDED_ON_COLUMN, $dates->all());
 
             (clone $generated)->where(ShoppingListItem::IS_CHECKED_COLUMN, false)->delete();
