@@ -89,7 +89,7 @@ new #[Layout('layouts::app')] class extends Component {
         $search = trim($this->search);
 
         return \App\Support\Alphabet::sort(Ingredient::query()
-            ->when($search !== '', fn ($query) => $query->where(Ingredient::NAME_COLUMN, 'like', "%{$search}%"))
+            ->when($search !== '', fn ($query) => $query->nameContains($search))
             ->when($this->filter === self::FILTER_ADVANCE, fn ($query) => $query->where(Ingredient::PURCHASE_TIMING_COLUMN, Ingredient::PURCHASE_TIMING_ADVANCE))
             ->when($this->filter === self::FILTER_SKIPPED, fn ($query) => $query->where(Ingredient::SKIP_SHOPPING_COLUMN, true))
             ->when(in_array($this->filter, Ingredient::CATEGORIES, true), fn ($query) => $query->where(Ingredient::CATEGORY_COLUMN, $this->filter))
@@ -246,7 +246,7 @@ new #[Layout('layouts::app')] class extends Component {
 
         $search = trim($this->mergeSearch);
         $found = $search === '' ? collect() : Ingredient::query()->whereKeyNot($source->id)
-            ->where('name', 'like', '%' . $search . '%')->orderBy('name')->limit(20)->get()
+            ->nameContains($search)->orderBy('name')->limit(20)->get()
             ->reject(fn (Ingredient $i) => $similar->contains(fn ($row) => $row['ingredient']->is($i)))
             ->map(fn (Ingredient $i) => ['ingredient' => $i, 'similar' => false]);
 

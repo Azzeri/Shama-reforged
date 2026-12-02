@@ -164,8 +164,8 @@ new #[Layout('layouts::app')] class extends Component {
 
         return $query
             ->when($search !== '', fn ($query) => $query->where(fn ($query) => $query
-                ->where('name', 'like', "%{$search}%")
-                ->orWhereHas('ingredients', fn ($q) => $q->where('ingredients.name', 'like', "%{$search}%"))))
+                ->nameContains($search)
+                ->orWhereHas('ingredients', fn ($q) => $q->nameContains($search))))
             ->when($this->tagIds, function ($query) {
                 // Tags of the same kind are alternatives (breakfast OR lunch),
                 // different kinds narrow down (breakfast AND vegetarian).
@@ -242,7 +242,7 @@ new #[Layout('layouts::app')] class extends Component {
     {
         return Ingredient::query()
             ->whereHas('recipes')
-            ->when(trim($this->ingredientSearch) !== '', fn ($query) => $query->where('name', 'like', '%' . trim($this->ingredientSearch) . '%'))
+            ->when(trim($this->ingredientSearch) !== '', fn ($query) => $query->nameContains(trim($this->ingredientSearch)))
             ->orderBy('name')
             ->get(['id', 'name']);
     }

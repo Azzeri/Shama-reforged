@@ -135,6 +135,18 @@ test('the calendar re-renders with fresh data when restored from history (regres
     $calendar->call('$refresh')->assertSee('Owsianka');
 });
 
+test('searching in the recipe picker skips the meal filter and ignores Polish diacritics', function () {
+    $lunch = Tag::query()->create(['name' => Meal::tagName('lunch'), 'category' => Tag::MEAL_TYPE]);
+    $soup = Recipe::query()->create(['name' => 'Rosół z kurczaka', 'servings' => 8]);
+    $soup->tags()->attach($lunch);
+
+    Livewire::test('pages::meal.day-edit', ['date' => '2026-11-21'])
+        ->call('openRecipePicker', 'dinner')
+        ->assertDontSeeHtml("chooseRecipe({$soup->id})")
+        ->set('recipeSearch', 'rosol')
+        ->assertSeeHtml("chooseRecipe({$soup->id})");
+});
+
 test('the Mon–Sun button switches the calendar from the rolling 7 days to Monday–Sunday of this week', function () {
     Livewire::test('pages::meal.index')
         ->assertSee('Pn–Nd')

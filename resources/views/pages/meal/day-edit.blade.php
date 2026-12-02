@@ -174,7 +174,7 @@ new #[Layout('layouts::app')] class extends Component {
             return [[
                 'label' => __('Results'),
                 'recipes' => Recipe::query()->plannable()
-                    ->where('name', 'like', '%' . $search . '%')
+                    ->nameContains($search)
                     ->orderBy('name')
                     ->get(['id', 'name', 'servings']),
             ]];

@@ -34,6 +34,20 @@ test('searching by name filters the recipe list', function () {
         ->assertSee('1 przepis');
 });
 
+test('search ignores Polish diacritics, in recipe and ingredient names', function () {
+    $this->actingAs(User::factory()->create());
+    Recipe::query()->create(['name' => 'Rosół z kurczaka']);
+    $pierogi = Recipe::query()->create(['name' => 'Pierogi']);
+    $pierogi->ingredients()->attach(Ingredient::query()->create(['name' => 'Mąka pszenna'])->id);
+    Recipe::query()->create(['name' => 'Owsianka']);
+
+    Livewire::test('pages::recipe.index')
+        ->set('search', 'rosol')
+        ->assertSee('Rosół z kurczaka')->assertDontSee('Owsianka')
+        ->set('search', 'MAKA')
+        ->assertSee('Pierogi')->assertDontSee('Rosół z kurczaka');
+});
+
 test('recipes are filtered by meal, main ingredient, rating and packing', function () {
     $this->actingAs(User::factory()->create());
     $lunch = Tag::query()->firstOrCreate(['name' => 'Lunch', 'category' => Tag::MEAL_TYPE]);

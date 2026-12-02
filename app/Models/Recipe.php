@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Ingredients\IngredientName;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -174,6 +175,22 @@ class Recipe extends Model
     public function scopeArchived($query)
     {
         return $query->whereNotNull('archived_at');
+    }
+
+    /** Name contains $search, ignoring case and Polish diacritics ("rosol" finds "Rosół"). */
+    public function scopeNameContains($query, string $search)
+    {
+        return $query->where('name_key', 'like', '%'.IngredientName::fold($search).'%');
+    }
+
+    /** Keeps name_key (the folded name, for search) in step with the name. */
+    protected static function booted(): void
+    {
+        static::saving(function (self $recipe) {
+            if ($recipe->isDirty('name') || $recipe->name_key === null) {
+                $recipe->name_key = IngredientName::fold((string) $recipe->name);
+            }
+        });
     }
 
     public const NUTRITION_PROFILES = ['me', 'wife'];

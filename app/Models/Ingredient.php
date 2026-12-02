@@ -191,6 +191,12 @@ class Ingredient extends Model
         });
     }
 
+    /** Name contains $search, ignoring case and Polish diacritics ("maka" finds "Mąka"). */
+    public function scopeNameContains($query, string $search)
+    {
+        return $query->where('name_key', 'like', '%'.IngredientName::fold($search).'%');
+    }
+
     /** The ingredient with this name regardless of case / diacritics. */
     public static function findByName(string $name): ?self
     {
