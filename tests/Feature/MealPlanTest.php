@@ -6,6 +6,7 @@ use App\Models\Meal;
 use App\Models\Recipe;
 use App\Models\RecipeMealAssignment;
 use App\Models\ShoppingListItem;
+use App\Models\Tag;
 use App\Models\User;
 use App\Support\MealPlan\Freezer;
 use Illuminate\Support\Carbon;
@@ -242,6 +243,7 @@ test('leftover days cannot be switched to "have it ready"', function () {
 
 test('cooking the whole recipe can freeze the rest, and the freezer stock is offered as "have it ready"', function () {
     $recipe = Recipe::query()->create(['name' => 'Gulasz', 'servings' => 8]);
+    $recipe->tags()->attach(Tag::query()->create(['name' => Meal::tagName('lunch'), 'category' => Tag::MEAL_TYPE]));
 
     Livewire::test('pages::meal.day-edit', ['date' => '2026-11-21'])
         ->call('openRecipePicker', 'dinner')
@@ -276,4 +278,20 @@ test('cooking the whole recipe can freeze the rest, and the freezer stock is off
         ->call('openRecipePicker', 'lunch')
         ->call('chooseRecipe', $recipe->id)
         ->assertSet('chosenMode', 'single');
+});
+
+test('the recipe picker lists only recipes tagged with the meal, not recently used ones', function () {
+    $lunch = Tag::query()->create(['name' => Meal::tagName('lunch'), 'category' => Tag::MEAL_TYPE]);
+    $tagged = Recipe::query()->create(['name' => 'Sałatka z kurczakiem', 'servings' => 2]);
+    $tagged->tags()->attach($lunch);
+    $recent = Recipe::query()->create(['name' => 'Bigos', 'servings' => 2]);
+
+    Livewire::test('pages::meal.day-edit', ['date' => '2026-11-21'])
+        ->call('openRecipePicker', 'dinner')
+        ->call('chooseRecipe', $recent->id)
+        ->call('addChosenRecipe')
+        ->call('openRecipePicker', 'lunch')
+        ->assertSee('Sałatka z kurczakiem')
+        ->assertDontSee('Ostatnio używane')
+        ->assertDontSeeHtml("chooseRecipe({$recent->id})");
 });

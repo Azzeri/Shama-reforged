@@ -155,27 +155,9 @@ new #[Layout('layouts::app')] class extends Component {
         return array_values(array_diff(self::OPTIONAL_TYPES, $this->visibleTypes));
     }
 
-    /** Recently planned recipes (newest first), archived ones left out. */
-    #[Computed]
-    public function recentRecipes(): Collection
-    {
-        $ids = RecipeMealAssignment::query()
-            ->where('mode', '!=', RecipeMealAssignment::MODE_LEFTOVER)
-            ->latest('id')
-            ->limit(80)
-            ->pluck('recipe_id')
-            ->unique()
-            ->take(8)
-            ->values();
-
-        $recipes = Recipe::query()->plannable()->whereKey($ids)->get(['id', 'name', 'servings'])->keyBy('id');
-
-        return $ids->map(fn (int $id) => $recipes->get($id))->filter()->values();
-    }
-
     /**
      * Picker list: search results across all active recipes, or (no search)
-     * recently used ones followed by the recipes tagged with this meal type.
+     * only the recipes tagged with this meal type.
      *
      * @return list<array{label: string, recipes: Collection}>
      */
@@ -198,17 +180,14 @@ new #[Layout('layouts::app')] class extends Component {
             ]];
         }
 
-        $recent = $this->recentRecipes;
         $type = $this->pickingType;
 
         $matching = Recipe::query()->plannable()
-            ->whereNotIn('id', $recent->pluck('id'))
             ->whereHas('tags', fn ($query) => $query->where('category', Tag::MEAL_TYPE)->where('name', Meal::tagName($type)))
             ->orderBy('name')
             ->get(['id', 'name', 'servings']);
 
         return array_values(array_filter([
-            ['label' => __('Recently used'), 'recipes' => $recent],
             ['label' => __('For: :meal', ['meal' => Meal::typeLabel($type)]), 'recipes' => $matching],
         ], fn (array $section) => $section['recipes']->isNotEmpty()));
     }
@@ -493,7 +472,6 @@ new #[Layout('layouts::app')] class extends Component {
     private function changed(): void
     {
         $this->loadMeals();
-        unset($this->recentRecipes);
         $this->dispatch('saved');
     }
 };
