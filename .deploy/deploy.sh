@@ -22,6 +22,16 @@ $COMPOSE up -d --build
 echo "📁 Sprawdzanie struktury folderów..."
 mkdir -p storage/framework/{cache,sessions,views} storage/app/tmp public/build
 
+# 2a. Tryb serwisowy na cały czas podmiany kodu (vendor, assety, migracje,
+#     restart PHP) — w tym czasie zamiast błędów 500/503 widać stronę
+#     „Przerwa techniczna”: Laravel serwuje ją wyrenderowaną wcześniej (bez
+#     vendor/ i assetów), a nginx pokazuje jej statyczną kopię, gdy PHP-FPM
+#     akurat się restartuje. Zawsze wyłączany na końcu, także po błędzie.
+echo "🚧 Włączanie trybu serwisowego..."
+$COMPOSE exec -T app php artisan maintenance:page || true
+$COMPOSE exec -T app php artisan down --render="errors::503" --retry=15 || true
+trap 'echo "🔓 Wyłączanie trybu serwisowego..."; $COMPOSE exec -T app php artisan up || true' EXIT
+
 # 3. Instalacja zależności PHP (Composer)
 echo "📦 Instalacja paczek Composer..."
 $COMPOSE exec -T app composer install --no-interaction --prefer-dist --optimize-autoloader
@@ -51,27 +61,21 @@ sudo chown -R :www-data storage bootstrap/cache public/build
 sudo chmod -R 777 storage bootstrap/cache
 sudo chmod -R 755 public/build
 
-# 6. Tryb serwisowy tylko na czas migracji i cache'u (krótko); zawsze
-#    wyłączany na końcu, także gdy coś po drodze się wysypie
-echo "🚧 Włączanie trybu serwisowego..."
-$COMPOSE exec -T app php artisan down --retry=15 || true
-trap 'echo "🔓 Wyłączanie trybu serwisowego..."; $COMPOSE exec -T app php artisan up || true' EXIT
-
-# 7. Wykonanie migracji bazy danych
+# 6. Wykonanie migracji bazy danych
 echo "🗄️ Uruchamianie migracji bazy danych..."
 $COMPOSE exec -T app php artisan migrate --force
 
-# 8. Czyszczenie i budowanie produkcyjnego cache Laravela
+# 7. Czyszczenie i budowanie produkcyjnego cache Laravela
 echo "⚡ Optymalizacja i cache'owanie aplikacji..."
 $COMPOSE exec -T app php artisan optimize:clear
 $COMPOSE exec -T app php artisan optimize
 $COMPOSE exec -T app php artisan view:cache
 
-# 9. Restart PHP-FPM, żeby OPcache wczytał nowy kod (validate_timestamps=0)
+# 8. Restart PHP-FPM, żeby OPcache wczytał nowy kod (validate_timestamps=0)
 echo "♻️ Restart PHP-FPM (OPcache)..."
 $COMPOSE restart app
 
-# 10. Przeładowanie konfiguracji nginx (gzip, cache assetów), bez przerwy w działaniu
+# 9. Przeładowanie konfiguracji nginx (gzip, cache assetów), bez przerwy w działaniu
 echo "🔁 Przeładowanie nginx..."
 $COMPOSE exec -T web nginx -s reload
 

@@ -696,5 +696,8 @@
     "Freezing the rest": "Zamrażam resztę",
     ":servings go to the freezer, ready for later meals.": "Do zamrażarki: :servings, na kolejne posiłki.",
     "The servings not eaten on the chosen days go to the freezer.": "Porcje, których nie zjecie w wybrane dni, trafią do zamrażarki.",
-    "Nothing left to freeze: all servings are planned.": "Nie ma czego mrozić: wszystkie porcje są zaplanowane."
+    "Nothing left to freeze: all servings are planned.": "Nie ma czego mrozić: wszystkie porcje są zaplanowane.",
+    "Maintenance break": "Przerwa techniczna",
+    "We are updating the app. It will be back in a moment — this page refreshes by itself.": "Aktualizujemy aplikację. Za chwilę wróci — ta strona odświeży się sama.",
+    "Try again": "Spróbuj ponownie"
 }
