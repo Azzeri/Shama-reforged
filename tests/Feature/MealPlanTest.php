@@ -135,6 +135,18 @@ test('the calendar re-renders with fresh data when restored from history (regres
     $calendar->call('$refresh')->assertSee('Owsianka');
 });
 
+test('the Mon–Sun button switches the calendar from the rolling 7 days to Monday–Sunday of this week', function () {
+    Livewire::test('pages::meal.index')
+        ->assertSee('Pn–Nd')
+        ->call('goToCalendarWeek')
+        ->assertSet('week', '2026-11-16')
+        ->assertSee('16 – 22 listopada')
+        ->call('goToNextWeek')
+        ->assertSet('week', '2026-11-23')
+        ->call('goToToday')
+        ->assertSet('week', null);
+});
+
 test('the old day view redirects to the day editor', function () {
     $this->get('/meals/day/2026-11-18')->assertRedirect(route('meals.day.edit', '2026-11-18'));
 });

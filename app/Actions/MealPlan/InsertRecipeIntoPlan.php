@@ -55,7 +55,9 @@ class InsertRecipeIntoPlan
      */
     public function slotFor(Recipe $recipe, Collection $freeSlots): ?array
     {
-        $types = $recipe->tags
+        // toBase(): an empty Eloquent collection would stay Eloquent after map()
+        // and intersect() would then call getKey() on the strings.
+        $types = $recipe->tags->toBase()
             ->filter(fn (Tag $tag) => $tag->isMealType())
             ->map(fn (Tag $tag) => mb_strtolower($tag->name))
             ->intersect(Meal::TYPES)

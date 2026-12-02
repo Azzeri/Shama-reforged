@@ -15,14 +15,15 @@ use Livewire\Component;
 
 /*
  * Week review: the 80/20 health goal, variety by main ingredient and
- * "worth improving" cards for the 7 days the calendar shows. The numbers come
+ * "worth improving" cards for Monday–Sunday of the current week, or for the
+ * 7 days the calendar was showing when opened from it with `?week=`. The numbers come
  * from BuildWeekReview; "Insert" puts a suggested recipe into a free place of
  * the plan and stays on its card with "Undo" until the page is left.
  */
 new #[Layout('layouts::app')] class extends Component {
     public const CARD_INSERTED = 'inserted';
 
-    /** Start of the reviewed 7 days (Y-m-d); today when empty — same as the calendar. */
+    /** Start of the reviewed 7 days (Y-m-d); Monday of the current week when empty. */
     #[Url(as: 'week')]
     public ?string $week = null;
 
@@ -51,7 +52,9 @@ new #[Layout('layouts::app')] class extends Component {
     #[Computed]
     public function start(): CarbonInterface
     {
-        return ($this->week ? Carbon::parse($this->week) : now())->copy()->startOfDay();
+        return $this->week
+            ? Carbon::parse($this->week)->startOfDay()
+            : now()->startOfWeek(CarbonInterface::MONDAY);
     }
 
     #[Computed]

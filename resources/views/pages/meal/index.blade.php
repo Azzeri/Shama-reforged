@@ -52,11 +52,16 @@ new #[Layout('layouts::app')] class extends Component {
 
     public array $selectedDaysForShoppingList = [];
 
-    /** Health numbers of the shown 7 days, for the "Week review" entry card. */
+    /**
+     * Health numbers for the "Week review" entry card: the days the review
+     * opens with — the chosen 7 days, or Monday–Sunday of this week.
+     */
     #[Computed]
     public function reviewHealth(): array
     {
-        return app(\App\Actions\MealPlan\BuildWeekReview::class)->health($this->rangeStart);
+        $start = $this->week ? $this->rangeStart : now()->startOfWeek(CarbonInterface::MONDAY);
+
+        return app(\App\Actions\MealPlan\BuildWeekReview::class)->health($start);
     }
 
     public function render()
@@ -178,6 +183,14 @@ new #[Layout('layouts::app')] class extends Component {
         unset($this->rangeStart, $this->rangeEnd);
     }
 
+    /** Monday–Sunday of the current week instead of the rolling 7 days from today. */
+    public function goToCalendarWeek(): void
+    {
+        $monday = now()->startOfWeek(CarbonInterface::MONDAY);
+        $this->week = $monday->isToday() ? null : $monday->toDateString();
+        unset($this->rangeStart, $this->rangeEnd);
+    }
+
     public function goToPreviousWeek(): void
     {
         $this->shiftRange(-7);
@@ -266,6 +279,10 @@ new #[Layout('layouts::app')] class extends Component {
 
                 <button type="button" wire:click="goToToday" class="h-11 shrink-0 rounded-[14px] border border-field bg-surface px-3.5 text-[14px] font-semibold text-ink">
                     {{ __('Today') }}
+                </button>
+
+                <button type="button" wire:click="goToCalendarWeek" class="h-11 shrink-0 rounded-[14px] border border-field bg-surface px-3.5 text-[14px] font-semibold text-ink">
+                    {{ __('Mon–Sun') }}
                 </button>
             </div>
 

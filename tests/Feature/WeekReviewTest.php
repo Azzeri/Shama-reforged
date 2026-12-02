@@ -178,12 +178,25 @@ test('the page shows the numbers and is reachable from the calendar', function (
         ->assertSee('10 różnych przepisów na 10 posiłków');
 });
 
+test('without a chosen week the review covers Monday to Sunday of the current week', function () {
+    wrPlan(wrRecipe('Poniedziałkowa zupa', Recipe::RATING_HEALTHY), '2026-11-16');
+    // No meal tags: a suggestion like this used to break the page (regression).
+    wrPlan(wrRecipe('Wtorkowy obiad', Recipe::RATING_HEALTHY), '2026-11-23');
+
+    $page = Livewire::test('pages::meal.review')->assertSee('16 – 22 listopada');
+
+    expect($page->instance()->review['health']['rated'])->toBe(1);
+
+    Livewire::withQueryParams(['week' => '2026-11-18'])->test('pages::meal.review')->assertSee('18 – 24 listopada');
+});
+
 test('"Insert" puts a suggestion into a free dinner, keeps it on the card, and "Undo" takes it back', function () {
     wrMockupWeek();
     $salmon = wrRecipe('Łosoś z piekarnika', Recipe::RATING_HEALTHY, [$this->fish, $this->dinner, $this->supper]);
     $omelette = wrRecipe('Omlet', Recipe::RATING_HEALTHY, [$this->vege, $this->supper]);
 
-    $page = Livewire::test('pages::meal.review')
+    // Opened from the calendar's rolling 7 days (18–24), so Monday 23rd is free.
+    $page = Livewire::withQueryParams(['week' => '2026-11-18'])->test('pages::meal.review')
         ->assertSee('Łosoś z piekarnika')
         ->call('insert', $salmon->id, BuildWeekReview::CARD_HEALTH)
         ->assertSee('W planie: poniedziałek, obiad')
