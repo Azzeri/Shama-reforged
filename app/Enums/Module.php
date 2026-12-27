@@ -16,6 +16,7 @@ enum Module: string
     case Finance = 'finance';
     case Wishlist = 'wishlist';
     case Trips = 'trips';
+    case Genealogy = 'genealogy';
 
     public function label(): string
     {
@@ -26,6 +27,7 @@ enum Module: string
             self::Finance => __('Finance'),
             self::Wishlist => __('For later'),
             self::Trips => __('Trips'),
+            self::Genealogy => __('Genealogy'),
         };
     }
 
@@ -38,6 +40,7 @@ enum Module: string
             self::Finance => 'wallet',
             self::Wishlist => 'bag',
             self::Trips => 'suitcase',
+            self::Genealogy => 'family-tree',
         };
     }
 
@@ -52,6 +55,7 @@ enum Module: string
             self::Meals => 'meals.index',
             self::Entertainment => 'games.index',
             self::Finance => 'savings.index',
+            self::Genealogy => 'genealogy.index',
             default => null,
         };
     }
@@ -67,6 +71,7 @@ enum Module: string
             self::Meals => ['/meals', '/recipes', '/shopping-list', '/ingredients'],
             self::Entertainment => ['/rozrywka'],
             self::Finance => ['/finanse'],
+            self::Genealogy => ['/genealogia'],
             default => [],
         };
     }
@@ -92,9 +97,14 @@ enum Module: string
                 self::item('prices.index', '/rozrywka/ceny', 'tag', __('Prices')),
                 self::item('data-review.index', '/rozrywka/przeglad', 'alert', __('Data review')),
                 self::item('quests.index', '/rozrywka/quest-journal', 'project-tamriel', __('Project Tamriel')),
+                self::item('movies.index', '/rozrywka/filmy', 'film', __('Films and series')),
             ],
             self::Finance => [
                 self::item('savings.index', '/finanse/oszczednosci', 'wallet', __('Savings')),
+            ],
+            self::Genealogy => [
+                self::item('genealogy.index', '/genealogia/drzewo', 'family-tree', __('Tree')),
+                self::item('genealogy.people', '/genealogia/osoby', 'search', __('People')),
             ],
             default => [],
         };
@@ -117,6 +127,7 @@ enum Module: string
                     'route' => 'entertainment.more',
                     'paths' => [
                         '/rozrywka/wiecej', '/rozrywka/rekomendacje', '/rozrywka/przeglad', '/rozrywka/quest-journal',
+                        '/rozrywka/filmy',
                     ],
                     'icon' => 'dots',
                     'label' => __('More'),
@@ -128,6 +139,7 @@ enum Module: string
 
     /**
      * Routes of the module's main screens: the ones that show the bottom bar on phones.
+     * Besides the menu and the tabs these are screens reached by a switch inside another main screen.
      *
      * @return list<string>
      */
@@ -136,6 +148,10 @@ enum Module: string
         return array_values(array_unique([
             ...array_column($this->menu(), 'route'),
             ...array_column($this->tabs(), 'route'),
+            ...match ($this) {
+                self::Entertainment => ['movies.recommendations'],
+                default => [],
+            },
         ]));
     }
 

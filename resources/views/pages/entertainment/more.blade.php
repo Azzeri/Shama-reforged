@@ -10,6 +10,7 @@ new #[Layout('layouts::app')] class extends Component {
     public function links(): array
     {
         return [
+            ['route' => 'movies.index', 'icon' => 'film', 'label' => __('Films and series')],
             ['route' => 'recommendations.index', 'icon' => 'sparkle', 'label' => __('Recommendations')],
             ['route' => 'data-review.index', 'icon' => 'alert', 'label' => __('Data review')],
             ['route' => 'quests.index', 'icon' => 'project-tamriel', 'label' => __('Project Tamriel')],

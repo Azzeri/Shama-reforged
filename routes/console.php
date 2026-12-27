@@ -20,3 +20,4 @@ Artisan::command('mail:test {to : Address to send the test email to}', function 
 })->purpose('Send a test email to check the mail configuration');
 
 Schedule::command('dashboard:scheduled')->everyFifteenMinutes()->withoutOverlapping();
+Schedule::command('movies:refresh')->dailyAt('05:30')->withoutOverlapping();

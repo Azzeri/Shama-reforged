@@ -682,6 +682,108 @@ if (window.Alpine) {
 }
 
 /*
+ * Genealogy: the family tree canvas. The drawing is moved by dragging and
+ * zoomed with the wheel or the buttons (towards the pointer / the middle);
+ * a click that ends a drag does not select the person under it. The person
+ * to start on is in data-focus, so choosing somebody else does not restart it.
+ */
+const registerTreeCanvas = (Alpine) => Alpine.data('treeCanvas', () => ({
+    x: 0,
+    y: 0,
+    scale: 1,
+    dragging: false,
+    grab: null,
+    moved: false,
+
+    /* Starts on the chosen person, zoomed out as far as needed to show the whole tree (not below 60%). */
+    init() {
+        this.$nextTick(() => {
+            const view = this.$el.getBoundingClientRect();
+            const tree = this.$refs.tree;
+            const fit = Math.min(view.width / tree.offsetWidth, view.height / tree.offsetHeight);
+
+            this.scale = Math.min(1, Math.max(0.6, fit));
+            this.centre(this.$el.dataset.focus);
+            if (tree.offsetWidth * this.scale <= view.width) {
+                this.x = (view.width - tree.offsetWidth * this.scale) / 2;
+            }
+            if (tree.offsetHeight * this.scale <= view.height) {
+                this.y = (view.height - tree.offsetHeight * this.scale) / 2;
+            }
+        });
+    },
+
+    centre(id) {
+        const box = this.$refs.tree.querySelector(`[data-person="${id}"]`);
+        if (! box) {
+            return;
+        }
+        const view = this.$el.getBoundingClientRect();
+
+        this.x = view.width / 2 - (box.offsetLeft + box.offsetWidth / 2) * this.scale;
+        this.y = view.height / 2 - (box.offsetTop + box.offsetHeight / 2) * this.scale;
+    },
+
+    zoom(factor, pointX = null, pointY = null) {
+        const view = this.$el.getBoundingClientRect();
+        const next = Math.min(2, Math.max(0.25, this.scale * factor));
+        const px = pointX ?? view.width / 2;
+        const py = pointY ?? view.height / 2;
+
+        this.x = px - (px - this.x) * (next / this.scale);
+        this.y = py - (py - this.y) * (next / this.scale);
+        this.scale = next;
+    },
+
+    wheel(event) {
+        const view = this.$el.getBoundingClientRect();
+        this.zoom(event.deltaY < 0 ? 1.1 : 1 / 1.1, event.clientX - view.left, event.clientY - view.top);
+    },
+
+    down(event) {
+        if (event.button !== 0) {
+            return;
+        }
+        this.grab = { x: event.clientX, y: event.clientY, startX: this.x, startY: this.y };
+        this.moved = false;
+    },
+
+    move(event) {
+        if (! this.grab) {
+            return;
+        }
+        const dx = event.clientX - this.grab.x;
+        const dy = event.clientY - this.grab.y;
+        if (! this.moved && Math.hypot(dx, dy) < 5) {
+            return;
+        }
+        this.moved = true;
+        this.dragging = true;
+        this.x = this.grab.startX + dx;
+        this.y = this.grab.startY + dy;
+    },
+
+    up() {
+        this.grab = null;
+        this.dragging = false;
+    },
+
+    swallow(event) {
+        if (this.moved) {
+            event.preventDefault();
+            event.stopPropagation();
+            this.moved = false;
+        }
+    },
+}));
+
+if (window.Alpine) {
+    registerTreeCanvas(window.Alpine);
+} else {
+    document.addEventListener('alpine:init', () => registerTreeCanvas(window.Alpine));
+}
+
+/*
  * Page switches: dim the current page right away (after a short grace
  * period, so fast switches don't flicker) so a tap always gets visible
  * feedback, and optionally measure where the time goes.

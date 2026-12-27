@@ -47,12 +47,26 @@ Route::middleware(['auth', 'verified', 'module:entertainment'])->prefix('rozrywk
     Route::livewire('/przeglad', 'pages::data-review.index')->name('data-review.index');
     Route::livewire('/quest-journal', 'pages::quests.index')->name('quests.index');
     Route::livewire('/wiecej', 'pages::entertainment.more')->name('entertainment.more');
+    Route::livewire('/filmy', 'pages::movies.index')->name('movies.index');
+    Route::livewire('/filmy/dodaj', 'pages::movies.create')->name('movies.create');
+    Route::livewire('/filmy/rekomendacje', 'pages::movies.recommendations')->name('movies.recommendations');
+    Route::livewire('/filmy/serwisy', 'pages::movies.services')->name('movies.services');
+    Route::livewire('/filmy/{movie}', 'pages::movies.show')->whereNumber('movie')->name('movies.show');
     Route::get('/obrazy/{name}', GameImageController::class)->name('games.image');
 });
 
 Route::middleware(['auth', 'verified', 'module:finance'])->prefix('finanse')->group(function () {
     Route::redirect('/', '/finanse/oszczednosci');
     Route::livewire('/oszczednosci', 'pages::savings.index')->name('savings.index');
+});
+
+Route::middleware(['auth', 'verified', 'module:genealogy'])->prefix('genealogia')->group(function () {
+    Route::redirect('/', '/genealogia/drzewo');
+    Route::livewire('/drzewo', 'pages::genealogy.index')->name('genealogy.index');
+    Route::livewire('/osoby', 'pages::genealogy.people')->name('genealogy.people');
+    Route::livewire('/osoby/dodaj', 'pages::genealogy.form')->name('genealogy.create');
+    Route::livewire('/osoby/{person}', 'pages::genealogy.person')->whereNumber('person')->name('genealogy.person');
+    Route::livewire('/osoby/{person}/edycja', 'pages::genealogy.form')->whereNumber('person')->name('genealogy.edit');
 });
 
 require __DIR__.'/settings.php';
