@@ -699,5 +699,17 @@
     "Nothing left to freeze: all servings are planned.": "Nie ma czego mrozić: wszystkie porcje są zaplanowane.",
     "Maintenance break": "Przerwa techniczna",
     "We are updating the app. It will be back in a moment — this page refreshes by itself.": "Aktualizujemy aplikację. Za chwilę wróci — ta strona odświeży się sama.",
-    "Try again": "Spróbuj ponownie"
+    "Try again": "Spróbuj ponownie",
+    "Start": "Start",
+    "Modules": "Moduły",
+    "Entertainment": "Rozrywka",
+    "Learning": "Nauka",
+    "Finance": "Finanse",
+    "For later": "Na kiedyś",
+    "Trips": "Wyjazdy",
+    "Good morning, :name": "Dzień dobry, :name",
+    "Nothing planned for today": "Na dziś nic nie zaplanowano",
+    ":count item to buy|:count items to buy": ":count pozycja do kupienia|:count pozycje do kupienia|:count pozycji do kupienia",
+    "Everything is bought": "Wszystko kupione",
+    "Coming soon": "Wkrótce"
 }

@@ -6,8 +6,8 @@ test('the home page sends guests to the login screen', function () {
     $this->get(route('home'))->assertRedirect(route('login'));
 });
 
-test('the home page sends signed-in users to the meal plan', function () {
+test('the home page shows the hub to signed-in users', function () {
     $this->actingAs(User::factory()->create())
         ->get(route('home'))
-        ->assertRedirect(route('meals.index'));
+        ->assertOk();
 });

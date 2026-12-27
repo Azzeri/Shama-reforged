@@ -14,14 +14,14 @@ beforeEach(function () {
 
 afterEach(fn () => Carbon::setTestNow());
 
-test('every app page has the side menu for desktops next to the phone bottom nav', function () {
+test('every module page has the module rail and the module menu for desktops', function () {
     $this->get(route('meals.index'))
         ->assertOk()
-        ->assertSee('Shama')
-        ->assertSeeInOrder(['Plan', 'Przepisy', 'Zakupy', 'Składniki', 'Konto']);
+        ->assertSee('aria-label="Shama"', false)
+        ->assertSeeInOrder(['Start', 'Posiłki', 'Konto', 'Plan', 'Przepisy', 'Zakupy', 'Składniki']);
 
     $recipe = Recipe::query()->create(['name' => 'Owsianka']);
-    $this->get(route('recipes.edit', $recipe))->assertOk()->assertSee('aria-label="Główna nawigacja"', false);
+    $this->get(route('recipes.edit', $recipe))->assertOk()->assertSee('aria-label="Moduły"', false);
 });
 
 test('the week grid opens the day editor in a side panel and refreshes after its changes', function () {

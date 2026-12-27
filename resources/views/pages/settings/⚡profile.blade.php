@@ -68,7 +68,7 @@ new class extends Component {
         $user = Auth::user();
 
         if ($user->hasVerifiedEmail()) {
-            $this->redirectIntended(default: route('meals.index', absolute: false));
+            $this->redirectIntended(default: route('home', absolute: false));
 
             return;
         }
@@ -87,7 +87,10 @@ new class extends Component {
 }; ?>
 
 <section class="w-full space-y-4 lg:max-w-[720px]">
-    <x-ui.page-header :title="__('Account')" />
+    <div class="space-y-1">
+        <x-ui.back-button :href="route('home')" :label="__('Start')" class="lg:hidden" />
+        <x-ui.page-header :title="__('Account')" />
+    </div>
 
     <div>
         <x-ui.section-label class="mb-1.5">{{ __('Profile') }}</x-ui.section-label>

@@ -39,7 +39,7 @@
                             submit: '{{ route($submitRoute) }}',
                         },
                     });
-                    Livewire.navigate(response.redirect || '/meals');
+                    Livewire.navigate(response.redirect || '/');
                 } catch (e) {
                     if (e.constructor?.name !== 'UserCancelledError') {
                         this.error = e.message;

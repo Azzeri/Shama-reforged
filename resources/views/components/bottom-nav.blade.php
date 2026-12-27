@@ -1,10 +1,9 @@
+@props(['module'])
+
 @php
 $items = [
-    ['route' => 'recipes.index', 'paths' => ['/recipes'], 'icon' => 'book', 'label' => __('Recipes')],
-    ['route' => 'meals.index', 'paths' => ['/meals'], 'icon' => 'calendar', 'label' => __('Plan')],
-    ['route' => 'shopping-list.index', 'paths' => ['/shopping-list'], 'icon' => 'cart', 'label' => __('Shopping')],
-    ['route' => 'ingredients.index', 'paths' => ['/ingredients'], 'icon' => 'pantry', 'label' => __('Ingredients')],
-    ['route' => 'profile.edit', 'paths' => ['/settings'], 'icon' => 'user', 'label' => __('Account')],
+    ['route' => 'home', 'paths' => ['/'], 'icon' => 'start', 'label' => __('Start')],
+    ...$module->menu(),
 ];
 
 $currentPath = '/' . ltrim(request()->path(), '/');
@@ -18,7 +17,7 @@ $isActive = fn (array $paths) => collect($paths)->contains(fn ($p) => $currentPa
     data-active only covers the very first paint.
 --}}
 <nav
-    aria-label="{{ __('Main navigation') }}"
+    aria-label="{{ $module->label() }}"
     x-data="{
         path: window.location.pathname,
         isActive(paths) {

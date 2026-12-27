@@ -4,15 +4,9 @@ use App\Http\Controllers\LiveSyncController;
 use App\Http\Controllers\PushSubscriptionController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-    if (auth()->check()) {
-        return redirect()->route('meals.index');
-    }
+Route::livewire('/', 'pages::hub.index')->middleware(['auth', 'verified'])->name('home');
 
-    return redirect()->route('login');
-})->name('home');
-
-Route::middleware(['auth', 'verified'])->group(function () {
+Route::middleware(['auth', 'verified', 'module:meals'])->group(function () {
     Route::livewire('/recipes', 'pages::recipe.index')->name('recipes.index');
     Route::livewire('/recipes/create', 'pages::recipe.create')->name('recipes.create');
     Route::livewire('/recipes/to-fill-in', 'pages::recipe.incomplete')->name('recipes.incomplete');
@@ -28,7 +22,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::livewire('/shopping-list', 'pages::shopping-list.index')->name('shopping-list.index');
     Route::livewire('/shopping-list/lists/{customList}', 'pages::shopping-list.custom-list')->name('shopping-list.custom');
+});
 
+Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/push/subscriptions', [PushSubscriptionController::class, 'store'])->name('push.subscribe');
     Route::delete('/push/subscriptions', [PushSubscriptionController::class, 'destroy'])->name('push.unsubscribe');
 

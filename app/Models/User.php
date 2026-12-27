@@ -3,6 +3,7 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Enums\Module;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -27,6 +28,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property string|null $remember_token
  * @property string|null $ai_prompt_template
  * @property bool $push_enabled
+ * @property list<string> $modules
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -36,6 +38,13 @@ class User extends Authenticatable implements PasskeyUser
 {
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable, PasskeyAuthenticatable, TwoFactorAuthenticatable;
+
+    /**
+     * A new account starts with the meal planner only.
+     *
+     * @var array<string, mixed>
+     */
+    protected $attributes = ['modules' => '["meals"]'];
 
     /**
      * Get the attributes that should be cast.
@@ -48,7 +57,26 @@ class User extends Authenticatable implements PasskeyUser
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'push_enabled' => 'boolean',
+            'modules' => 'array',
         ];
+    }
+
+    public function hasModule(Module $module): bool
+    {
+        return in_array($module->value, $this->modules ?? [], true);
+    }
+
+    /**
+     * Modules the user can open right now: on their list and already built.
+     *
+     * @return list<Module>
+     */
+    public function openModules(): array
+    {
+        return array_values(array_filter(
+            Module::cases(),
+            fn (Module $module) => $module->isAvailable() && $this->hasModule($module),
+        ));
     }
 
     /**
