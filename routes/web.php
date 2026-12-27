@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\GameImageController;
 use App\Http\Controllers\LiveSyncController;
 use App\Http\Controllers\PushSubscriptionController;
 use Illuminate\Support\Facades\Route;
@@ -32,6 +33,26 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/sync/{scope}/{id?}', LiveSyncController::class)
         ->whereNumber('id')
         ->name('live-sync');
+});
+
+Route::middleware(['auth', 'verified', 'module:entertainment'])->prefix('rozrywka')->group(function () {
+    Route::redirect('/', '/rozrywka/gry');
+    Route::livewire('/gry', 'pages::games.index')->name('games.index');
+    Route::livewire('/gry/dodaj', 'pages::games.create')->name('games.create');
+    Route::livewire('/gry/{game}', 'pages::games.show')->whereNumber('game')->name('games.show');
+    Route::livewire('/trofea', 'pages::trophies.index')->name('trophies.index');
+    Route::livewire('/rekomendacje', 'pages::recommendations.index')->name('recommendations.index');
+    Route::livewire('/ceny', 'pages::prices.index')->name('prices.index');
+    Route::livewire('/ceny/sklepy', 'pages::prices.shops')->name('prices.shops');
+    Route::livewire('/przeglad', 'pages::data-review.index')->name('data-review.index');
+    Route::livewire('/quest-journal', 'pages::quests.index')->name('quests.index');
+    Route::livewire('/wiecej', 'pages::entertainment.more')->name('entertainment.more');
+    Route::get('/obrazy/{name}', GameImageController::class)->name('games.image');
+});
+
+Route::middleware(['auth', 'verified', 'module:finance'])->prefix('finanse')->group(function () {
+    Route::redirect('/', '/finanse/oszczednosci');
+    Route::livewire('/oszczednosci', 'pages::savings.index')->name('savings.index');
 });
 
 require __DIR__.'/settings.php';

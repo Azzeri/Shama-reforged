@@ -1,0 +1,285 @@
+<?php
+
+use App\Dashboard\Dashboard;
+use App\Dashboard\Game\ValidationError;
+use App\Dashboard\Igdb\IgdbUnavailable;
+use App\Dashboard\Recommend\Recommendations;
+use App\Dashboard\Screens\RecommendedGame;
+use Livewire\Attributes\Computed;
+use Livewire\Attributes\Layout;
+use Livewire\Component;
+
+new #[Layout('layouts::app')] class extends Component {
+    private const PAGE = 12;
+
+    /** @var array<string, int> how many cards each section shows */
+    public array $shown = [
+        Recommendations::CLASSICS => self::PAGE,
+        Recommendations::NEW => self::PAGE,
+        Recommendations::UPCOMING => self::PAGE,
+    ];
+
+    /** The first visit computes the list; until that is done the page says it is picking games. */
+    public bool $loaded = false;
+
+    public ?int $detailsId = null;
+
+    public ?string $error = null;
+
+    /**
+     * The last decision, to open or undo; a game id means the game was added, none that it was dismissed.
+     *
+     * @var array{igdbId: int, title: string, gameId: ?int}|null
+     */
+    public ?array $last = null;
+
+    public function render()
+    {
+        return $this->view()->title(__('Recommendations'));
+    }
+
+    /**
+     * @return array<string, mixed> the three sections, when they were computed and the dismissed games
+     */
+    #[Computed]
+    public function data(): array
+    {
+        $service = Dashboard::recommendations();
+
+        return $service->list() + ['dismissed' => $service->dismissed()];
+    }
+
+    /**
+     * @return list<array{key: string, label: string, hint: string}>
+     */
+    #[Computed]
+    public function sections(): array
+    {
+        return [
+            [
+                'key' => Recommendations::CLASSICS,
+                'label' => __('Classics'),
+                'hint' => __('Older than 5 years, highly rated, similar to the games you liked.'),
+            ],
+            [
+                'key' => Recommendations::NEW,
+                'label' => __('New releases'),
+                'hint' => __('Released in the last 12 months, well rated.'),
+            ],
+            [
+                'key' => Recommendations::UPCOMING,
+                'label' => __('Upcoming'),
+                'hint' => __('Releases in the next six months, the most awaited.'),
+            ],
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    #[Computed]
+    public function details(): ?array
+    {
+        return $this->detailsId === null ? null : $this->find($this->detailsId);
+    }
+
+    /** Called once the page is on screen: nothing computed yet means the first visit, so compute now. */
+    public function firstLoad(): void
+    {
+        if ($this->data['computedAt'] === null) {
+            $this->refresh();
+        }
+        $this->loaded = true;
+    }
+
+    public function refresh(): void
+    {
+        $this->attempt(static fn () => Dashboard::recommendations()->refresh());
+        $this->loaded = true;
+    }
+
+    public function more(string $section): void
+    {
+        if (isset($this->shown[$section])) {
+            $this->shown[$section] += self::PAGE;
+        }
+    }
+
+    public function open(int $igdbId): void
+    {
+        $this->detailsId = $this->find($igdbId) === null ? null : $igdbId;
+    }
+
+    public function closeDetails(): void
+    {
+        $this->detailsId = null;
+    }
+
+    /** Puts the game into the library as "to check". */
+    public function add(int $igdbId): void
+    {
+        $rec = $this->find($igdbId);
+        $this->detailsId = null;
+        if ($rec === null) {
+            return;
+        }
+        $gameId = null;
+        $added = $this->attempt(static function () use ($igdbId, &$gameId): void {
+            $gameId = RecommendedGame::add($igdbId);
+        });
+        if ($added) {
+            $this->last = ['igdbId' => $igdbId, 'title' => $rec['title'], 'gameId' => $gameId];
+        }
+    }
+
+    /** A dismissed game does not come back in the recommendations until it is restored. */
+    public function dismiss(int $igdbId): void
+    {
+        $rec = $this->find($igdbId);
+        $this->detailsId = null;
+        if ($rec === null) {
+            return;
+        }
+        if ($this->attempt(static fn () => Dashboard::recommendations()->dismiss($igdbId))) {
+            $this->last = ['igdbId' => $igdbId, 'title' => $rec['title'], 'gameId' => null];
+        }
+    }
+
+    public function restore(int $igdbId): void
+    {
+        $restored = $this->attempt(static fn () => Dashboard::recommendations()->restore($igdbId));
+        if ($restored && ($this->last['igdbId'] ?? null) === $igdbId) {
+            $this->last = null;
+        }
+    }
+
+    /**
+     * Runs an action that may reach the game database and turns its failure into a message on the page.
+     */
+    private function attempt(callable $action): bool
+    {
+        $this->error = null;
+        try {
+            $action();
+
+            return true;
+        } catch (IgdbUnavailable|ValidationError $e) {
+            $this->error = $e->getMessage();
+
+            return false;
+        } finally {
+            unset($this->data, $this->details);
+        }
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function find(int $igdbId): ?array
+    {
+        foreach ($this->sections as $section) {
+            foreach ($this->data[$section['key']] as $rec) {
+                if ((int) $rec['igdbId'] === $igdbId) {
+                    return $rec;
+                }
+            }
+        }
+
+        return null;
+    }
+}; ?>
+
+@use('App\Dashboard\Screens\PartialDateText')
+@php($data = $this->data)
+<section class="w-full space-y-5 lg:max-w-[1180px] lg:space-y-8 lg:px-6 lg:pt-5" wire:init="firstLoad">
+    <div class="space-y-1.5">
+        <x-ui.page-header :title="__('Recommendations')">
+            <x-ui.pill variant="outline" :icon="null" wire:click="refresh" wire:loading.attr="disabled" class="disabled:opacity-45">
+                <span wire:loading.remove wire:target="refresh, firstLoad">{{ __('Refresh') }}</span>
+                <span wire:loading wire:target="refresh, firstLoad">{{ __('Computing…') }}</span>
+            </x-ui.pill>
+        </x-ui.page-header>
+        <p class="text-[14px] text-muted">
+            {{ __('PC games picked for your library') }}@if ($data['computedAt']) · {{ __('computed :when', ['when' => PartialDateText::moment($data['computedAt'])]) }}@endif
+        </p>
+    </div>
+
+    @if ($error)
+    <div role="alert" class="rounded-[14px] border border-today-border bg-today px-3.5 py-3 text-[14px] font-medium text-today-ink">{{ $error }}</div>
+    @endif
+
+    @if ($last)
+    <div role="status" class="flex items-center gap-3 rounded-[14px] bg-sage-light px-3.5 py-3 text-[14px] text-forest">
+        <span class="min-w-0 flex-1">
+            @if ($last['gameId'])
+            {{ __('Added ":title" to "To check".', ['title' => $last['title']]) }}
+            @else
+            {{ __('Dismissed ":title" – it will not come back in the recommendations.', ['title' => $last['title']]) }}
+            @endif
+        </span>
+        @if ($last['gameId'])
+        <a href="{{ route('games.show', $last['gameId']) }}" wire:navigate class="shrink-0 text-[14px] font-semibold text-terracotta">{{ __('Open') }}</a>
+        @else
+        <button type="button" wire:click="restore({{ $last['igdbId'] }})" wire:loading.attr="disabled" class="shrink-0 text-[14px] font-semibold text-terracotta">{{ __('Undo') }}</button>
+        @endif
+    </div>
+    @endif
+
+    @if (! $loaded && $data['computedAt'] === null)
+    <x-ui.card class="px-4 py-8 text-center">
+        <p class="font-fraunces text-[20px] font-semibold text-ink">{{ __('Picking games…') }}</p>
+        <p class="mt-1 text-[14px] text-muted">{{ __('The first computation takes a few seconds.') }}</p>
+    </x-ui.card>
+    @else
+    @foreach ($this->sections as $section)
+    @php($items = $data[$section['key']])
+    <div class="space-y-3" wire:key="section-{{ $section['key'] }}">
+        <div>
+            <h2 class="flex items-baseline gap-2 font-fraunces text-[22px] font-semibold text-ink">
+                {{ $section['label'] }}
+                <span class="font-sans text-[14px] font-medium text-muted">{{ count($items) }}</span>
+            </h2>
+            <p class="text-[13px] text-muted">{{ $section['hint'] }}</p>
+        </div>
+        @if ($items === [])
+        <p class="text-[14px] text-muted">{{ __('No suggestions – press "Refresh".') }}</p>
+        @else
+        <div class="grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 lg:gap-x-4 xl:grid-cols-6">
+            @foreach (array_slice($items, 0, $shown[$section['key']]) as $rec)
+            <x-games.recommendations.card :rec="$rec" wire:key="rec-{{ $rec['igdbId'] }}" />
+            @endforeach
+        </div>
+        @endif
+        @if (count($items) > $shown[$section['key']])
+        <div class="flex justify-center">
+            <button type="button" wire:click="more('{{ $section['key'] }}')" class="inline-flex h-10 items-center rounded-full border border-field bg-surface px-4 text-[14px] font-semibold text-ink">{{ __('Show more') }}</button>
+        </div>
+        @endif
+    </div>
+    @endforeach
+    @endif
+
+    @if ($data['dismissed'] !== [])
+    <x-ui.card>
+        <div x-data="{ open: false }">
+            <button type="button" x-on:click="open = ! open" x-bind:aria-expanded="open" class="flex min-h-[52px] w-full items-center gap-2 px-3.5 text-left text-[15px] font-semibold text-ink">
+                <span class="flex-1">{{ __('Dismissed') }} ({{ count($data['dismissed']) }})</span>
+                <x-icon.chevron-down class="size-[18px] text-muted transition-transform" x-bind:class="open ? 'rotate-180' : ''" />
+            </button>
+            <ul x-show="open" style="display: none">
+                @foreach ($data['dismissed'] as $item)
+                <li wire:key="dismissed-{{ $item['igdbId'] }}" class="flex min-h-[52px] items-center gap-3 border-t border-divider px-3.5 py-2">
+                    <span class="min-w-0 flex-1 text-[15px] text-ink">{{ $item['title'] }}</span>
+                    <span class="shrink-0 text-[13px] text-muted">{{ PartialDateText::day($item['dismissedAt']) }}</span>
+                    <button type="button" wire:click="restore({{ $item['igdbId'] }})" wire:loading.attr="disabled" class="shrink-0 text-[14px] font-semibold text-terracotta">{{ __('Restore') }}</button>
+                </li>
+                @endforeach
+            </ul>
+        </div>
+    </x-ui.card>
+    @endif
+
+    @if ($this->details)
+    <x-games.recommendations.details :rec="$this->details" wire:key="details-{{ $detailsId }}" />
+    @endif
+</section>

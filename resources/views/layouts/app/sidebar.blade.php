@@ -5,7 +5,7 @@
     </head>
     @php
         $module = \App\Enums\Module::forPath('/' . ltrim(request()->path(), '/'));
-        $showBottomNav = request()->routeIs(['recipes.index', 'meals.index', 'shopping-list.index', 'ingredients.index']);
+        $showBottomNav = $module !== null && request()->routeIs($module->mainRoutes());
     @endphp
     {{--
         Phone: the module's bottom nav on its main screens. Desktop (≥ lg): the module rail on
@@ -20,8 +20,8 @@
         <x-side-nav />
         @endpersist
 
-        @if ($showBottomNav && $module)
-        @persist('bottom-nav')
+        @if ($showBottomNav)
+        @persist('bottom-nav-' . $module->value)
         <x-bottom-nav :module="$module" />
         @endpersist
         @endif

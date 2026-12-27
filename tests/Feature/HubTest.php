@@ -36,12 +36,12 @@ test('the hub says so when nothing is planned for today', function () {
 
 test('planned modules show as coming soon only to a user who has them', function () {
     $user = User::factory()->create();
-    $user->forceFill(['modules' => [Module::Meals->value, Module::Finance->value]])->save();
+    $user->forceFill(['modules' => [Module::Meals->value, Module::Trips->value]])->save();
 
     $this->actingAs($user)
         ->get(route('home'))
         ->assertOk()
-        ->assertSeeInOrder(['Posiłki', 'Finanse', 'Wkrótce'])
+        ->assertSeeInOrder(['Posiłki', 'Wyjazdy', 'Wkrótce'])
         ->assertDontSee('Rozrywka');
 });
 

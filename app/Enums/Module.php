@@ -50,6 +50,8 @@ enum Module: string
     {
         return match ($this) {
             self::Meals => 'meals.index',
+            self::Entertainment => 'games.index',
+            self::Finance => 'savings.index',
             default => null,
         };
     }
@@ -63,12 +65,14 @@ enum Module: string
     {
         return match ($this) {
             self::Meals => ['/meals', '/recipes', '/shopping-list', '/ingredients'],
+            self::Entertainment => ['/rozrywka'],
+            self::Finance => ['/finanse'],
             default => [],
         };
     }
 
     /**
-     * Screens listed in the module's own menu.
+     * Screens listed in the module's own menu on desktops.
      *
      * @return list<array{route: string, paths: list<string>, icon: string, label: string}>
      */
@@ -76,23 +80,71 @@ enum Module: string
     {
         return match ($this) {
             self::Meals => [
-                ['route' => 'meals.index', 'paths' => ['/meals'], 'icon' => 'calendar', 'label' => __('Plan')],
-                ['route' => 'recipes.index', 'paths' => ['/recipes'], 'icon' => 'book', 'label' => __('Recipes')],
-                [
-                    'route' => 'shopping-list.index',
-                    'paths' => ['/shopping-list'],
-                    'icon' => 'cart',
-                    'label' => __('Shopping'),
-                ],
-                [
-                    'route' => 'ingredients.index',
-                    'paths' => ['/ingredients'],
-                    'icon' => 'pantry',
-                    'label' => __('Ingredients'),
-                ],
+                self::item('meals.index', '/meals', 'calendar', __('Plan')),
+                self::item('recipes.index', '/recipes', 'book', __('Recipes')),
+                self::item('shopping-list.index', '/shopping-list', 'cart', __('Shopping')),
+                self::item('ingredients.index', '/ingredients', 'pantry', __('Ingredients')),
+            ],
+            self::Entertainment => [
+                self::item('games.index', '/rozrywka/gry', 'gamepad', __('Library')),
+                self::item('trophies.index', '/rozrywka/trofea', 'trophy', __('Trophies')),
+                self::item('recommendations.index', '/rozrywka/rekomendacje', 'sparkle', __('Recommendations')),
+                self::item('prices.index', '/rozrywka/ceny', 'tag', __('Prices')),
+                self::item('data-review.index', '/rozrywka/przeglad', 'alert', __('Data review')),
+                self::item('quests.index', '/rozrywka/quest-journal', 'project-tamriel', __('Project Tamriel')),
+            ],
+            self::Finance => [
+                self::item('savings.index', '/finanse/oszczednosci', 'wallet', __('Savings')),
             ],
             default => [],
         };
+    }
+
+    /**
+     * Tabs of the module's bottom bar on phones (the "Start" tab is added by the bar itself).
+     * A module with more screens than fit keeps the rest behind a "More" tab.
+     *
+     * @return list<array{route: string, paths: list<string>, icon: string, label: string}>
+     */
+    public function tabs(): array
+    {
+        return match ($this) {
+            self::Entertainment => [
+                self::item('games.index', '/rozrywka/gry', 'gamepad', __('Games')),
+                self::item('trophies.index', '/rozrywka/trofea', 'trophy', __('Trophies')),
+                self::item('prices.index', '/rozrywka/ceny', 'tag', __('Prices')),
+                [
+                    'route' => 'entertainment.more',
+                    'paths' => [
+                        '/rozrywka/wiecej', '/rozrywka/rekomendacje', '/rozrywka/przeglad', '/rozrywka/quest-journal',
+                    ],
+                    'icon' => 'dots',
+                    'label' => __('More'),
+                ],
+            ],
+            default => $this->menu(),
+        };
+    }
+
+    /**
+     * Routes of the module's main screens: the ones that show the bottom bar on phones.
+     *
+     * @return list<string>
+     */
+    public function mainRoutes(): array
+    {
+        return array_values(array_unique([
+            ...array_column($this->menu(), 'route'),
+            ...array_column($this->tabs(), 'route'),
+        ]));
+    }
+
+    /**
+     * @return array{route: string, paths: list<string>, icon: string, label: string}
+     */
+    private static function item(string $route, string $path, string $icon, string $label): array
+    {
+        return ['route' => $route, 'paths' => [$path], 'icon' => $icon, 'label' => $label];
     }
 
     public static function forPath(string $path): ?self

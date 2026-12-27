@@ -1,0 +1,2 @@
+{{-- Project Tamriel emblem (compass over the map of Tamriel), drawn in the current text colour through a mask. --}}
+<span {{ $attributes->merge(['class' => 'inline-block size-5 shrink-0 bg-current']) }} style="-webkit-mask: url('{{ asset('icons/project-tamriel.png') }}') center / contain no-repeat; mask: url('{{ asset('icons/project-tamriel.png') }}') center / contain no-repeat;" aria-hidden="true"></span>

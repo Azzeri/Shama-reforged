@@ -3,7 +3,7 @@
 @php
 $items = [
     ['route' => 'home', 'paths' => ['/'], 'icon' => 'start', 'label' => __('Start')],
-    ...$module->menu(),
+    ...$module->tabs(),
 ];
 
 $currentPath = '/' . ltrim(request()->path(), '/');
@@ -27,7 +27,7 @@ $isActive = fn (array $paths) => collect($paths)->contains(fn ($p) => $currentPa
     x-on:livewire:navigated.window="path = window.location.pathname"
     class="lg:hidden fixed inset-x-0 bottom-0 z-40 bg-tabbar border-t border-nav-line select-none"
     style="padding-bottom: env(safe-area-inset-bottom)">
-    <div class="max-w-xl mx-auto grid grid-cols-5 gap-0.5 px-1.5 pt-2 pb-1">
+    <div class="max-w-xl mx-auto grid gap-0.5 px-1.5 pt-2 pb-1" style="grid-template-columns: repeat({{ count($items) }}, minmax(0, 1fr))">
         @foreach ($items as $item)
         <a
             href="{{ route($item['route']) }}"
