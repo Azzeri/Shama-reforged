@@ -7,6 +7,7 @@ use App\Dashboard\Dashboard;
 use App\Dashboard\Game\Badge;
 use App\Dashboard\Game\Status;
 use App\Dashboard\Game\ValidationError;
+use App\Dashboard\Screens\RecommendedGame;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
@@ -36,6 +37,7 @@ new class extends Component {
     {
         $this->error = null;
         $this->gameId = $id;
+        RecommendedGame::complete($id);
         unset($this->game);
     }
 

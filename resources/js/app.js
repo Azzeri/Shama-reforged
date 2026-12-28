@@ -11,6 +11,7 @@ import './native/keyboard-share';
 import './native/badge-push';
 import './native/offline';
 import './native/letter-jump';
+import './decisions';
 
 /*
  * Split views (recipes, custom lists): on the phone a row is a wire:navigate

@@ -205,6 +205,16 @@ final readonly class Recommendations
         return $counts;
     }
 
+    /** @return array<string, mixed>|null the cached recommendation of a game, as list() gives it */
+    public function find(int $igdbId): ?array
+    {
+        $stmt = $this->pdo->prepare('SELECT reason, data FROM recommendations WHERE igdb_id = ?');
+        $stmt->execute([$igdbId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        return $row === false ? null : json_decode((string) $row['data'], true) + ['reason' => $row['reason']];
+    }
+
     public function dismiss(int $igdbId): void
     {
         $stmt = $this->pdo->prepare('SELECT data FROM recommendations WHERE igdb_id = ?');

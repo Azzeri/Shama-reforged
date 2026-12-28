@@ -176,13 +176,13 @@ $computedAt = $service->computedAt();
 $dismissed = $service->dismissed();
 $subscribed = MovieService::subscribedIds();
 $texts = [
-    'added' => __('Added “:title” to “:shelf”.'),
+    'added' => __('Added “:title” to “:shelf”.', ['shelf' => ':choice']),
     'dismissed' => __('Dismissed ":title" – it will not come back in the recommendations.'),
     'failed' => __('Could not save the changes. Try again.'),
-    'shelves' => collect(Shelf::cases())->mapWithKeys(fn (Shelf $shelf): array => [$shelf->value => $shelf->label()]),
+    'choices' => collect(Shelf::cases())->mapWithKeys(fn (Shelf $shelf): array => [$shelf->value => $shelf->label()]),
 ];
 @endphp
-<section class="w-full space-y-5 lg:max-w-[1180px] lg:space-y-8" wire:init="firstLoad" x-data="recommendationMarks(@js($texts))">
+<section class="w-full space-y-5 lg:max-w-[1180px] lg:space-y-8" wire:init="firstLoad" x-data="oneTapDecisions(@js($texts))">
     <div class="space-y-3">
         <x-ui.page-header :title="__('Films and series')">
             @if ($this->configured)
@@ -269,136 +269,5 @@ $texts = [
 
     <livewire:movies.drawer recommending />
 
-    <template x-if="last">
-        <div role="status" aria-live="polite"
-            class="fixed inset-x-4 z-40 mx-auto flex max-w-xl items-center gap-1 rounded-2xl bg-ink py-1.5 pl-4 pr-1.5 min-h-[52px] text-[14px] leading-snug text-cream shadow-[0_6px_20px_rgba(31,27,22,0.25)] bottom-[calc(5.5rem+env(safe-area-inset-bottom))] lg:bottom-6 lg:left-[320px]">
-            <span class="min-w-0 flex-1" x-text="message(last)"></span>
-            <a x-show="last.id" x-bind:href="@js(route('movies.show', '__id__')).replace('__id__', last.id)" wire:navigate class="flex h-10 shrink-0 items-center rounded-xl px-2.5 text-[14px] font-semibold text-cream">{{ __('Open') }}</a>
-            <button type="button" x-on:click="undo()" class="h-10 shrink-0 rounded-xl px-2.5 text-[14px] font-semibold text-[#F4C7B9] dark:text-terracotta">{{ __('Undo') }}</button>
-        </div>
-    </template>
+    <x-ui.decision-toast :open-url="route('movies.show', '__id__')" />
 </section>
-
-@script
-<script>
-    const IDLE = 900;
-
-    /**
-     * One-tap decisions about suggestions. A tap hides the card at once; the decisions go to the
-     * server one after another, so none is lost however fast they come, and the server draws
-     * nothing for them. When the taps stop the page reads its lists anew, which fills the
-     * freed places. A refused decision brings its card back with the reason.
-     *
-     * The page's $wire is kept from init(): inside a method "this.$wire" is the component of the
-     * tapped button, which is the details panel for its buttons and nothing once the notice is gone.
-     */
-    Alpine.data('recommendationMarks', (texts) => {
-        let wire = null;
-
-        return {
-            gone: {},
-            last: null,
-            failure: null,
-            chain: Promise.resolve(),
-            outstanding: 0,
-            decisions: 0,
-            timer: null,
-            stopListening: null,
-
-            init() {
-                wire = this.$wire;
-                this.stopListening = Livewire.hook('morphed', ({ component }) => {
-                    if (component.id === wire.$id) {
-                        this.gone = { ...this.gone };
-                    }
-                });
-            },
-            destroy() {
-                clearTimeout(this.timer);
-                this.stopListening?.();
-            },
-
-            mark(button, shelf) {
-                const { ref, title } = button.closest('[data-mark]').dataset;
-                this.decide({ ref, title, shelf, id: null }, () => wire.add(ref, shelf));
-            },
-            skip(button) {
-                const { ref, title } = button.closest('[data-mark]').dataset;
-                this.decide({ ref, title, shelf: null, id: null }, () => wire.dismiss(ref));
-            },
-            decide(decision, call) {
-                const number = ++this.decisions;
-                this.failure = null;
-                this.gone[decision.ref] = true;
-                this.last = { ...decision, number };
-                this.send(call).then(
-                    (result) => this.settle(decision.ref, number, result ?? {}),
-                    () => this.settle(decision.ref, number, { error: texts.failed }),
-                );
-            },
-            settle(ref, number, result) {
-                const isLast = this.last?.number === number;
-                if (result.error) {
-                    delete this.gone[ref];
-                    this.failure = result.error;
-                    this.last = isLast ? null : this.last;
-                } else if (isLast) {
-                    this.last.id = result.id ?? null;
-                }
-            },
-            undo() {
-                const { ref } = this.last;
-                this.last = null;
-                this.decisions++;
-                delete this.gone[ref];
-                this.send(() => wire.undo(ref)).then(null, () => { this.failure = texts.failed; });
-            },
-
-            send(call) {
-                clearTimeout(this.timer);
-                this.outstanding++;
-                const sent = this.chain.then(call);
-                this.chain = sent.catch(() => null).then(() => {
-                    this.outstanding--;
-                    this.rest();
-                });
-
-                return sent;
-            },
-            rest() {
-                clearTimeout(this.timer);
-                if (this.outstanding === 0) {
-                    this.timer = setTimeout(() => this.reload(), IDLE);
-                }
-            },
-            reload() {
-                clearTimeout(this.timer);
-                if (this.outstanding > 0) {
-                    return;
-                }
-                const seen = this.decisions;
-                this.outstanding++;
-                this.chain = this.chain.then(() => wire.$refresh()).catch(() => null).then(() => {
-                    this.outstanding--;
-                    if (seen === this.decisions) {
-                        this.gone = {};
-                    } else {
-                        this.rest();
-                    }
-                });
-            },
-
-            left(section, count) {
-                const cards = this.$root.querySelectorAll(`[data-section="${section}"] [data-rec]`);
-
-                return count - Array.from(cards).filter((card) => this.gone[card.dataset.rec]).length;
-            },
-            message(decision) {
-                return decision.shelf === null
-                    ? texts.dismissed.replace(':title', decision.title)
-                    : texts.added.replace(':title', decision.title).replace(':shelf', texts.shelves[decision.shelf]);
-            },
-        };
-    });
-</script>
-@endscript

@@ -1,11 +1,14 @@
 @props(['rec'])
 
-{{-- Details of a recommended game: screenshot gallery (arrow keys step through it), trailer, full description, decisions. --}}
+{{--
+    Details of a recommended game: screenshot gallery (arrow keys step through it), trailer, full
+    description, decisions. A decision hides the sheet at once with the card; the page closes it in its turn.
+--}}
 @php
 $shots = array_values($rec['screenshots'] ?? []);
 $trailer = $rec['trailer'] ?? null;
 @endphp
-<x-ui.sheet :title="$rec['title']" close="closeDetails" wide>
+<x-ui.sheet :title="$rec['title']" close="closeDetails" wide x-bind:hidden="gone['{{ $rec['igdbId'] }}']">
     <div
         class="space-y-3"
         x-data="{
@@ -62,9 +65,6 @@ $trailer = $rec['trailer'] ?? null;
     </div>
 
     <x-slot:footer>
-        <div class="flex gap-3">
-            <x-ui.button variant="outline" wire:click="dismiss({{ $rec['igdbId'] }})" wire:loading.attr="disabled">{{ __('Dismiss') }}</x-ui.button>
-            <x-ui.button wire:click="add({{ $rec['igdbId'] }})" wire:loading.attr="disabled">{{ __('To check') }}</x-ui.button>
-        </div>
+        <x-games.recommendations.mark :rec="$rec" then="ask('closeDetails')" />
     </x-slot:footer>
 </x-ui.sheet>

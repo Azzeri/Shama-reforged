@@ -1,11 +1,15 @@
 <?php
 
+use App\Dashboard\Dashboard;
 use App\Dashboard\Game\Status;
 use App\Dashboard\Recommend\Recommendations;
 use App\Dashboard\Screens\RecommendedGame;
 use App\Models\User;
+use Illuminate\Support\Defer\DeferredCallbackCollection;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
+
+use function Illuminate\Support\defer;
 
 /**
  * @param  array<string, mixed>  $data
@@ -83,24 +87,40 @@ test('a section shows twelve games until more are asked for', function () {
         ->assertSee('Classic number 14.');
 });
 
-test('a dismissed game leaves the list and can be restored', function () {
+test('a dismissed game leaves the list without the page being drawn again and can be restored', function () {
     recommendationRow(1, 'The Witcher 3');
 
-    $page = Livewire::test('pages::recommendations.index')
+    $page = Livewire::test('pages::recommendations.index')->call('dismiss', 1)->assertReturned([]);
+
+    expect($page->effects)->not->toHaveKey('html')
+        ->and(DB::table('recommendation_dismissed')->where('igdb_id', 1)->value('title'))->toBe('The Witcher 3');
+    $page->call('$refresh')->assertDontSee('CD Projekt RED');
+
+    $page->call('restore', 1)->assertSee('CD Projekt RED');
+    expect(DB::table('recommendation_dismissed')->count())->toBe(0);
+});
+
+test('the last dismissal is undone and the game returns', function () {
+    recommendationRow(1, 'The Witcher 3');
+
+    Livewire::test('pages::recommendations.index')
         ->call('dismiss', 1)
-        ->assertSee(__(
-            'Dismissed ":title" – it will not come back in the recommendations.',
-            ['title' => 'The Witcher 3'],
-        ))
-        ->assertDontSee('CD Projekt RED');
-
-    expect(DB::table('recommendation_dismissed')->where('igdb_id', 1)->value('title'))->toBe('The Witcher 3');
-
-    $page->call('restore', 1)
-        ->assertSet('last', null)
+        ->call('undo', 1)
+        ->call('$refresh')
         ->assertSee('CD Projekt RED');
 
     expect(DB::table('recommendation_dismissed')->count())->toBe(0);
+});
+
+test('the card offers both decisions as labelled one-tap buttons', function () {
+    recommendationRow(1, 'The Witcher 3');
+
+    $this->get(route('recommendations.index'))
+        ->assertOk()
+        ->assertSeeInOrder([
+            'data-rec="1"', 'data-ref="1"', 'mark($el)', 'aria-label="'.__('To check').': The Witcher 3"',
+            'skip($el)', 'aria-label="'.__('Dismiss').': The Witcher 3"',
+        ], false);
 });
 
 test('the details show the gallery, the trailer and the description', function () {
@@ -115,16 +135,72 @@ test('the details show the gallery, the trailer and the description', function (
         ->assertDontSee('youtube-nocookie.com/embed/abc123');
 });
 
-test('adding a game shows a readable error when the game database is not available', function () {
+test('one tap adds a game from its recommendation without the game database and without drawing', function () {
+    recommendationRow(1942, 'The Witcher 3', data: ['genres' => ['RPG', 'Akcja']]);
+    $this->swap(DeferredCallbackCollection::class, new DeferredCallbackCollection);
+
+    $page = Livewire::test('pages::recommendations.index')->call('add', 1942);
+
+    $game = DB::table('games')->sole();
+    $page->assertReturned(['id' => $game->id]);
+    expect($page->effects)->not->toHaveKey('html')
+        ->and($game)
+        ->title->toBe('The Witcher 3')
+        ->status->toBe(Status::ToCheck->value)
+        ->igdb_id->toBe(1942)
+        ->developer->toBe('CD Projekt RED')
+        ->release_date->toBe('2015-05-19')
+        ->api_snapshot->toBeNull()
+        ->and(Dashboard::games()->get($game->id)['genres'])->toEqualCanonicalizing(['RPG', 'Akcja'])
+        ->and(count(defer()))->toBe(1);
+    $page->call('$refresh')->assertDontSee('CD Projekt RED');
+});
+
+test('a game database that does not answer leaves the added game waiting for its data', function () {
     recommendationRow(1, 'The Witcher 3');
+
+    Livewire::test('pages::recommendations.index')->call('add', 1);
+    $gameId = (int) DB::table('games')->value('id');
+
+    expect(RecommendedGame::complete($gameId))->toBeFalse()
+        ->and(RecommendedGame::completePending())->toBe(0)
+        ->and(DB::table('games')->where('id', $gameId)->value('api_snapshot'))->toBeNull();
+    $this->get(route('games.show', $gameId))->assertOk()->assertSee('The Witcher 3');
+});
+
+test('a game that has its game database data is not asked about again', function () {
+    recommendationRow(1, 'The Witcher 3');
+    $gameId = RecommendedGame::addSuggested(Dashboard::recommendations()->find(1));
+    DB::table('games')->where('id', $gameId)->update(['api_snapshot' => '{"igdbId":1}']);
+
+    expect(RecommendedGame::complete($gameId))->toBeTrue()->and(RecommendedGame::completePending())->toBe(0);
+});
+
+test('undoing an add takes the game out of the library as long as it is only to check', function () {
+    recommendationRow(1, 'The Witcher 3');
+    recommendationRow(2, 'Gothic');
+    $page = Livewire::test('pages::recommendations.index')->call('add', 1)->call('add', 2);
+    DB::table('games')->where('igdb_id', 2)->update(['status' => Status::ToBuy->value]);
+
+    $page->call('undo', 1)->call('undo', 2)->call('$refresh')->assertSee('The Witcher 3')->assertDontSee('Gothic');
+
+    expect(DB::table('games')->pluck('igdb_id')->all())->toBe([2]);
+});
+
+test('a refused decision says why and changes nothing', function () {
+    recommendationRow(1, 'The Witcher 3');
+    $missing = ['error' => __('This game is no longer among the recommendations.')];
 
     Livewire::test('pages::recommendations.index')
         ->call('add', 1)
-        ->assertOk()
-        ->assertSet('last', null)
-        ->assertSee('IGDB');
+        ->call('add', 1)
+        ->assertReturned(['error' => __('“:title” is already in the library.', ['title' => 'The Witcher 3'])])
+        ->call('add', 7)
+        ->assertReturned($missing)
+        ->call('dismiss', 7)
+        ->assertReturned($missing);
 
-    expect(DB::table('games')->count())->toBe(0);
+    expect(DB::table('games')->count())->toBe(1)->and(DB::table('recommendation_dismissed')->count())->toBe(0);
 });
 
 test('a recommended game goes to the library as a game to check, linked with the game database', function () {

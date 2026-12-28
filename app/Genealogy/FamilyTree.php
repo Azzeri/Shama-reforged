@@ -78,10 +78,11 @@ final readonly class FamilyTree
         PersonData $data,
         ?MarriageYears $years = null,
         ?OtherParent $otherParent = null,
+        MarriageStatus $status = MarriageStatus::Married,
     ): Person {
         return DB::transaction(fn () => match ($relation) {
             Relation::Parent => $this->addParent($anchor, $data),
-            Relation::Partner => $this->addPartner($anchor, $data, $years ?? new MarriageYears),
+            Relation::Partner => $this->addPartner($anchor, $data, $years ?? new MarriageYears, $status),
             Relation::Child => $this->addChild($anchor, $data, $otherParent ?? OtherParent::undecided()),
             Relation::Sibling => $this->addSibling($anchor, $data),
         });
@@ -132,8 +133,12 @@ final readonly class FamilyTree
     /**
      * @throws RuleViolation
      */
-    public function marry(Person $a, Person $b, MarriageYears $years): Marriage
-    {
+    public function marry(
+        Person $a,
+        Person $b,
+        MarriageYears $years,
+        MarriageStatus $status = MarriageStatus::Married,
+    ): Marriage {
         if ($a->id === $b->id) {
             throw new RuleViolation(Refusal::SelfMarriage);
         }
@@ -143,12 +148,21 @@ final readonly class FamilyTree
             Marriage::PERSON_B_COLUMN => $b->id,
             'start_year' => $years->start,
             'end_year' => $years->end,
+            'status' => $status,
         ]);
     }
 
     public function changeYears(Marriage $marriage, MarriageYears $years): void
     {
         $marriage->update(['start_year' => $years->start, 'end_year' => $years->end]);
+    }
+
+    /**
+     * Says what kind of couple the two are; the years stay as they were.
+     */
+    public function changeStatus(Marriage $marriage, MarriageStatus $status): void
+    {
+        $marriage->update(['status' => $status]);
     }
 
     /**
@@ -207,10 +221,14 @@ final readonly class FamilyTree
     /**
      * @throws RuleViolation
      */
-    private function addPartner(Person $anchor, PersonData $data, MarriageYears $years): Person
-    {
+    private function addPartner(
+        Person $anchor,
+        PersonData $data,
+        MarriageYears $years,
+        MarriageStatus $status,
+    ): Person {
         $partner = Person::query()->create($data->attributes());
-        $this->marry($anchor, $partner, $years);
+        $this->marry($anchor, $partner, $years, $status);
 
         return $partner;
     }

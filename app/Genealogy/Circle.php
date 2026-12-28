@@ -18,7 +18,9 @@ final readonly class Circle
      * Constructor
      *
      * @param  list<Person>  $parents
-     * @param  list<array{partner: Person, ordinal: ?int, start: ?int, end: ?int, children: int}>  $unions
+     * @param  list<array{
+     *     id: ?int, partner: Person, ordinal: ?int, start: ?int, end: ?int, children: int, status: ?MarriageStatus
+     * }>  $unions
      * @param  list<Person>  $siblings
      * @param  list<Person>  $children
      */
@@ -51,6 +53,8 @@ final readonly class Circle
                     'start' => $edge->startYear,
                     'end' => $edge->endYear,
                     'children' => count($graph->childrenWith($person->id, $partner->id)),
+                    'status' => $edge->status,
+                    'id' => $edge->id,
                 ];
             }
         }
@@ -61,6 +65,8 @@ final readonly class Circle
                 'start' => null,
                 'end' => null,
                 'children' => count($graph->childrenWith($person->id, $partner->id)),
+                'status' => null,
+                'id' => null,
             ];
         }
 
@@ -90,17 +96,38 @@ final readonly class Circle
     }
 
     /**
-     * The years of a marriage in words: "1936–1951", "od 1954", "do 1960" or nothing.
+     * The word for the partner of a marriage or another union: "Żona", "Była żona", "Partnerka".
      *
-     * @param  array{start: ?int, end: ?int}  $union
+     * @param  array{partner: Person, status: ?MarriageStatus}  $union
+     */
+    public static function roleOf(array $union): string
+    {
+        return ($union['status'] ?? MarriageStatus::Partners)->role($union['partner']->sex);
+    }
+
+    /**
+     * The word for a relative that close, the kind of couple included; null for anybody further.
+     */
+    public function roleFor(int $id): ?string
+    {
+        foreach ($this->unions as $union) {
+            if ($union['partner']->id === $id) {
+                return self::roleOf($union);
+            }
+        }
+        $person = collect([...$this->parents, ...$this->children, ...$this->siblings])
+            ->first(fn (Person $relative) => $relative->id === $id);
+
+        return $person === null ? null : $this->relationOf($id)?->role($person->sex);
+    }
+
+    /**
+     * The years of a marriage in words: "1936–1951", "od 1954", "rozwód 1960" or nothing.
+     *
+     * @param  array{start: ?int, end: ?int, status?: ?MarriageStatus}  $union
      */
     public static function yearsOf(array $union): string
     {
-        return match (true) {
-            $union['start'] !== null && $union['end'] !== null => $union['start'].'–'.$union['end'],
-            $union['start'] !== null => __('since :year', ['year' => $union['start']]),
-            $union['end'] !== null => __('until :year', ['year' => $union['end']]),
-            default => '',
-        };
+        return ($union['status'] ?? MarriageStatus::Married)->years($union['start'], $union['end']);
     }
 }

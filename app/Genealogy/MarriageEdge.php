@@ -20,6 +20,7 @@ final readonly class MarriageEdge
         public int $b,
         public ?int $startYear = null,
         public ?int $endYear = null,
+        public MarriageStatus $status = MarriageStatus::Married,
     ) {}
 
     public function partnerOf(int $personId): int

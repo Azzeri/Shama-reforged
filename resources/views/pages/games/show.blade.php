@@ -10,6 +10,7 @@ use App\Dashboard\Game\Priority;
 use App\Dashboard\Game\Status;
 use App\Dashboard\Game\ValidationError;
 use App\Dashboard\Igdb\IgdbUnavailable;
+use App\Dashboard\Screens\RecommendedGame;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Livewire\Attributes\Computed;
@@ -124,6 +125,7 @@ new #[Layout('layouts::app')] class extends Component {
     {
         $this->gameId = (int) $game;
         abort_if(Dashboard::games()->get($this->gameId) === null, 404);
+        RecommendedGame::complete($this->gameId);
         $this->syncTexts();
     }
 

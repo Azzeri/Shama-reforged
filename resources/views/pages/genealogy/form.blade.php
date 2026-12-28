@@ -1,8 +1,11 @@
 <?php
 
 use App\Genealogy\FamilyTree;
+use App\Genealogy\LifeDate;
+use App\Genealogy\MarriageStatus;
 use App\Genealogy\MarriageYears;
 use App\Genealogy\OtherParent;
+use App\Genealogy\ParentSlot;
 use App\Genealogy\PersonData;
 use App\Genealogy\Relation;
 use App\Genealogy\RuleViolation;
@@ -40,6 +43,10 @@ new #[Layout('layouts::app')] class extends Component {
     #[Url(as: 'powrot')]
     public string $return = '';
 
+    /** The sex a "father" or "mother" shortcut asked for. */
+    #[Url(as: ParentSlot::SEX_PARAMETER)]
+    public string $presetSex = '';
+
     public string $sex = '';
 
     public string $givenName = '';
@@ -58,6 +65,9 @@ new #[Layout('layouts::app')] class extends Component {
 
     public string $endYear = '';
 
+    /** What kind of couple the new partner and the person are. */
+    public string $marriageStatus = MarriageStatus::Married->value;
+
     public string $otherParent = '';
 
     public bool $isUnknown = false;
@@ -67,7 +77,10 @@ new #[Layout('layouts::app')] class extends Component {
     /** The surname the form filled in by itself, to know whether it may still be replaced. */
     public string $suggestedSurname = '';
 
-    /** @var array<int, array{start: string, end: string}> years of the person's marriages, by marriage id */
+    /**
+     * @var array<int, array{start: string, end: string, status: string}> years and kind of the
+     *                                                                     person's marriages, by marriage id
+     */
     public array $marriages = [];
 
     public function mount(?Person $person = null): void
@@ -192,6 +205,10 @@ new #[Layout('layouts::app')] class extends Component {
                 $tree->update($this->person, $data);
                 foreach (Marriage::query()->findMany(array_column($this->ownMarriages, 'id')) as $marriage) {
                     $tree->changeYears($marriage, $years[$marriage->id] ?? new MarriageYears);
+                    $tree->changeStatus(
+                        $marriage,
+                        MarriageStatus::tryFrom($this->marriages[$marriage->id]['status'] ?? '') ?? $marriage->status,
+                    );
                 }
             } else {
                 $tree->add(
@@ -200,6 +217,7 @@ new #[Layout('layouts::app')] class extends Component {
                     $data,
                     MarriageYears::fromForm($this->weddingYear, $this->endYear),
                     OtherParent::fromForm($this->otherParent),
+                    MarriageStatus::tryFrom($this->marriageStatus) ?? MarriageStatus::Married,
                 );
             }
         } catch (RuleViolation $e) {
@@ -253,14 +271,36 @@ new #[Layout('layouts::app')] class extends Component {
         $this->givenName = (string) $person->given_name;
         $this->surname = (string) $person->surname;
         $this->maidenName = (string) $person->maiden_name;
-        $this->birth = (string) $person->birth;
-        $this->death = (string) $person->death;
+        $this->birth = $person->birth === null ? '' : LifeDate::display($person->birth);
+        $this->death = $person->death === null ? '' : LifeDate::display($person->death);
         $this->place = (string) $person->place;
         $this->notes = (string) $person->notes;
         $this->isUnknown = false;
+        if ($person->is_unknown) {
+            $this->suggestForPlaceholder($person);
+        }
 
         foreach (app(FamilyTree::class)->graph()->marriagesOf($person->id) as $edge) {
-            $this->marriages[$edge->id] = ['start' => (string) $edge->startYear, 'end' => (string) $edge->endYear];
+            $this->marriages[$edge->id] = [
+                'start' => (string) $edge->startYear,
+                'end' => (string) $edge->endYear,
+                'status' => $edge->status->value,
+            ];
+        }
+    }
+
+    /**
+     * A placeholder being filled in starts with the sex the shortcut asked for
+     * and the family surname of the child it is a parent of.
+     */
+    private function suggestForPlaceholder(Person $placeholder): void
+    {
+        $this->sex = Sex::tryFrom($this->presetSex)?->value ?? $this->sex;
+
+        $childId = app(FamilyTree::class)->graph()->childrenOf($placeholder->id)[0] ?? null;
+        $child = $childId === null ? null : Person::query()->find($childId);
+        if ($this->surname === '') {
+            $this->surname = (string) ($child?->maiden_name ?? $child?->surname);
         }
     }
 
@@ -286,6 +326,7 @@ new #[Layout('layouts::app')] class extends Component {
 
         $this->sex = match ($relation) {
             Relation::Partner => $anchor->sex?->other()->value ?? '',
+            Relation::Parent => Sex::tryFrom($this->presetSex)?->value ?? '',
             default => '',
         };
         $this->otherParent = $relation === Relation::Child && $partners->count() === 1
@@ -300,8 +341,6 @@ new #[Layout('layouts::app')] class extends Component {
     $subject = $person ?? $anchor;
     $adding = $person === null;
     $relationCase = $adding ? Relation::tryFrom($relation) : null;
-    $female = $sex === Sex::Female->value;
-    $male = $sex === Sex::Male->value;
 @endphp
 
 <section class="w-full space-y-4 pb-24 lg:max-w-[520px] lg:pb-0">
@@ -319,48 +358,25 @@ new #[Layout('layouts::app')] class extends Component {
         <x-ui.segmented model="relation" :value="$relation" :options="collect($this->relations())->mapWithKeys(fn ($case) => [$case->value => $case->label()])->all()" />
         @endif
 
-        <div>
-            <x-ui.eyebrow>{{ __('Sex') }}</x-ui.eyebrow>
-            <x-ui.segmented model="sex" :value="$sex" size="sm" :options="[Sex::Female->value => Sex::Female->label(), Sex::Male->value => Sex::Male->label(), '' => __('Not known')]" />
-        </div>
-
-        <label class="block">
-            <x-ui.eyebrow>{{ __('First name') }}</x-ui.eyebrow>
-            <x-ui.text-input wire:model="givenName" class="w-full" autocomplete="off" />
-        </label>
-        <div class="grid grid-cols-2 gap-3">
-            <label class="block min-w-0">
-                <x-ui.eyebrow>{{ __('Surname') }}</x-ui.eyebrow>
-                <x-ui.text-input wire:model="surname" class="w-full" autocomplete="off" />
-            </label>
-            <label class="block min-w-0">
-                <x-ui.eyebrow>{{ __('Maiden name') }}</x-ui.eyebrow>
-                <x-ui.text-input wire:model="maidenName" class="w-full" autocomplete="off" />
-            </label>
-            <label class="block min-w-0">
-                <x-ui.eyebrow>{{ $female ? __('Born (she)') : ($male ? __('Born (he)') : __('Born')) }}</x-ui.eyebrow>
-                <x-ui.text-input wire:model="birth" placeholder="{{ __('year or date') }}" class="w-full" autocomplete="off" />
-            </label>
-            <label class="block min-w-0">
-                <x-ui.eyebrow>{{ $female ? __('Died (she)') : ($male ? __('Died (he)') : __('Died')) }}</x-ui.eyebrow>
-                <x-ui.text-input wire:model="death" placeholder="{{ __('year or date') }}" class="w-full" autocomplete="off" />
-            </label>
-        </div>
-        <label class="block">
-            <x-ui.eyebrow>{{ __('Place') }}</x-ui.eyebrow>
-            <x-ui.text-input wire:model="place" placeholder="{{ __('where they come from or lived') }}" class="w-full" autocomplete="off" />
-        </label>
+        <x-genealogy.fields :sex="$sex" :focus="$adding || $person->is_unknown" />
 
         @if ($relationCase === Relation::Partner)
+        @php $chosenStatus = MarriageStatus::tryFrom($marriageStatus) ?? MarriageStatus::Married; @endphp
+        <div>
+            <x-ui.eyebrow>{{ __('Kind of couple') }}</x-ui.eyebrow>
+            <x-ui.segmented model="marriageStatus" :value="$marriageStatus" size="sm" :options="collect(MarriageStatus::cases())->mapWithKeys(fn ($case) => [$case->value => $case->label()])->all()" />
+        </div>
         <div class="grid grid-cols-2 gap-3">
             <label class="block min-w-0">
-                <x-ui.eyebrow>{{ __('Wedding') }}</x-ui.eyebrow>
+                <x-ui.eyebrow>{{ $chosenStatus === MarriageStatus::Partners ? __('Together since') : __('Wedding') }}</x-ui.eyebrow>
                 <x-ui.text-input wire:model="weddingYear" inputmode="numeric" placeholder="{{ __('year') }}" class="w-full" />
             </label>
+            @if ($chosenStatus->hasEnded() || $endYear !== '')
             <label class="block min-w-0">
-                <x-ui.eyebrow>{{ __('End of the marriage') }}</x-ui.eyebrow>
-                <x-ui.text-input wire:model="endYear" inputmode="numeric" placeholder="{{ __('year, if it ended') }}" class="w-full" />
+                <x-ui.eyebrow>{{ $chosenStatus === MarriageStatus::Divorced ? __('Divorce') : __('End of the marriage') }}</x-ui.eyebrow>
+                <x-ui.text-input wire:model="endYear" inputmode="numeric" placeholder="{{ __('year, if known') }}" class="w-full" />
             </label>
+            @endif
         </div>
         @if ($this->marriageCount > 0)
         <p class="text-[13px] text-muted">{{ __('This will be marriage no. :number of this person — the earlier ones stay in the tree.', ['number' => $this->marriageCount + 1]) }}</p>
@@ -384,11 +400,15 @@ new #[Layout('layouts::app')] class extends Component {
         @endif
 
         @foreach ($this->ownMarriages as $marriage)
-        <div wire:key="marriage-{{ $marriage['id'] }}">
-            <x-ui.eyebrow>{{ __('Marriage with: :name', ['name' => $marriage['partner']]) }}</x-ui.eyebrow>
+        @php $rowStatus = MarriageStatus::tryFrom($marriages[$marriage['id']]['status'] ?? '') ?? MarriageStatus::Married; @endphp
+        <div wire:key="marriage-{{ $marriage['id'] }}" class="space-y-2">
+            <x-ui.eyebrow class="mb-0!">{{ __('Couple with: :name', ['name' => $marriage['partner']]) }}</x-ui.eyebrow>
+            <x-ui.segmented model="marriages.{{ $marriage['id'] }}.status" :value="$rowStatus->value" size="sm" :options="collect(MarriageStatus::cases())->mapWithKeys(fn ($case) => [$case->value => $case->label()])->all()" />
             <div class="grid grid-cols-2 gap-3">
-                <x-ui.text-input wire:model="marriages.{{ $marriage['id'] }}.start" inputmode="numeric" placeholder="{{ __('wedding year') }}" aria-label="{{ __('Wedding') }}" class="w-full min-w-0" />
-                <x-ui.text-input wire:model="marriages.{{ $marriage['id'] }}.end" inputmode="numeric" placeholder="{{ __('year, if it ended') }}" aria-label="{{ __('End of the marriage') }}" class="w-full min-w-0" />
+                <x-ui.text-input wire:model="marriages.{{ $marriage['id'] }}.start" inputmode="numeric" placeholder="{{ $rowStatus === MarriageStatus::Partners ? __('since (year)') : __('wedding year') }}" aria-label="{{ __('Wedding') }}" class="w-full min-w-0" />
+                @if ($rowStatus->hasEnded() || ($marriages[$marriage['id']]['end'] ?? '') !== '')
+                <x-ui.text-input wire:model="marriages.{{ $marriage['id'] }}.end" inputmode="numeric" placeholder="{{ $rowStatus === MarriageStatus::Divorced ? __('divorce year') : __('year, if it ended') }}" aria-label="{{ __('End of the marriage') }}" class="w-full min-w-0" />
+                @endif
             </div>
         </div>
         @endforeach

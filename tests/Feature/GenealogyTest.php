@@ -1,8 +1,12 @@
 <?php
 
 use App\Genealogy\FamilyTree;
+use App\Genealogy\Layout\LineStyle;
+use App\Genealogy\Layout\TreeLayout;
+use App\Genealogy\MarriageStatus;
 use App\Genealogy\MarriageYears;
 use App\Genealogy\OtherParent;
+use App\Genealogy\ParentSlots;
 use App\Genealogy\PersonData;
 use App\Genealogy\Refusal;
 use App\Genealogy\Relation;
@@ -163,7 +167,9 @@ test('a sibling of a person without parents comes with an unknown parent that ca
     expect(genealogyParentsOf($me))->toBe([$placeholder->id])
         ->and(genealogyParentsOf($sibling))->toBe([$placeholder->id]);
 
-    Livewire::test('pages::genealogy.index')->assertSee('Nieznany rodzic')->assertSee('Piotr Nowak');
+    Livewire::test('pages::genealogy.index')
+        ->assertSeeHtml(e(route('genealogy.edit', ['person' => $placeholder->id, 'plec' => Sex::Male->value])))
+        ->assertSee('Piotr Nowak');
 
     Livewire::test('pages::genealogy.form', ['person' => $placeholder])
         ->assertSee('Uzupełnij osobę')
@@ -228,7 +234,7 @@ test('the person card shows the nearest family and saves the notes', function ()
     Livewire::test('genealogy.person-card', ['personId' => $father->id])
         ->assertSeeInOrder(['Andrzej Nowak', 'Notatki', 'Małżeństwa', 'Barbara Nowak'])
         ->assertSeeInOrder(['1. małżeństwo', 'od 1973'])
-        ->assertSeeInOrder(['Najbliżsi', 'Rodzice', 'Nieznani', 'Syn', 'Marek Nowak'])
+        ->assertSeeInOrder(['Najbliżsi', 'Ojciec', 'nieznany', 'Matka', 'nieznana', 'Syn', 'Marek Nowak'])
         ->set('notes', 'Inżynier budowy mostów.')
         ->call('saveNotes')
         ->assertSee('Notatki zapisane.');
@@ -288,4 +294,217 @@ test('deleting the last sibling takes the unknown parent that only joined them',
 
     $tree->delete(Person::query()->where('is_unknown', true)->sole());
     expect(Person::query()->sole()->id)->toBe($me->id);
+});
+
+function genealogySlots(Person $person): ParentSlots
+{
+    return ParentSlots::of(genealogyTree()->graph(), genealogyTree()->people(), $person->id);
+}
+
+test('the father and mother shortcuts are offered only while their place is free', function () {
+    $me = genealogyMe();
+    $tree = genealogyTree();
+    $card = fn () => Livewire::test('genealogy.person-card', ['personId' => $me->id, 'panel' => true]);
+    $father = route('genealogy.create', ['osoba' => $me->id, 'relacja' => 'parent', 'plec' => Sex::Male->value]);
+    $mother = route('genealogy.create', ['osoba' => $me->id, 'relacja' => 'parent', 'plec' => Sex::Female->value]);
+
+    $card()->assertSeeHtml(e($father))->assertSeeHtml(e($mother));
+    Livewire::test('pages::genealogy.index')->assertSeeHtml(e($father))->assertSeeHtml(e($mother));
+
+    $tree->add($me, Relation::Parent, genealogyPerson('Andrzej', Sex::Male));
+    $card()->assertDontSeeHtml(e($father))->assertSeeHtml(e($mother));
+    Livewire::test('pages::genealogy.index')->assertDontSeeHtml(e($father))->assertSeeHtml(e($mother));
+
+    $tree->add($me, Relation::Parent, genealogyPerson('Barbara', Sex::Female));
+    $card()->assertDontSeeHtml(e($father))->assertDontSeeHtml(e($mother))->assertDontSee('nieznana');
+    expect(genealogySlots($me)->free())->toBe([]);
+});
+
+test('a parent whose sex is not known leaves both shortcuts', function () {
+    $me = genealogyMe();
+    genealogyTree()->add($me, Relation::Parent, genealogyPerson('Rodzic'));
+
+    $slots = genealogySlots($me);
+    expect($slots->father?->placeholderId)->toBeNull()
+        ->and($slots->mother?->placeholderId)->toBeNull()
+        ->and($slots->free())->toHaveCount(2);
+});
+
+test('a shortcut opens the form with the sex and the family surname set', function (Sex $sex) {
+    $me = genealogyMe();
+
+    Livewire::withQueryParams(['osoba' => $me->id, 'relacja' => Relation::Parent->value, 'plec' => $sex->value])
+        ->test('pages::genealogy.form')
+        ->assertSet('relation', Relation::Parent->value)
+        ->assertSet('sex', $sex->value)
+        ->assertSet('surname', 'Nowak')
+        ->set('givenName', 'Rodzic')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect(Person::query()->where('given_name', 'Rodzic')->sole()->sex)->toBe($sex)
+        ->and(genealogySlots($me)->free())->toHaveCount(1);
+})->with([Sex::Male, Sex::Female]);
+
+test('a shortcut fills an unknown parent in instead of adding a third one', function () {
+    $me = genealogyMe();
+    genealogyTree()->add($me, Relation::Sibling, genealogyPerson('Piotr', Sex::Male));
+    $placeholder = Person::query()->where('is_unknown', true)->sole();
+
+    $slots = genealogySlots($me);
+    $fill = route('genealogy.edit', ['person' => $placeholder->id, 'plec' => Sex::Female->value]);
+    expect($slots->father->placeholderId)->toBe($placeholder->id)
+        ->and($slots->mother->url())->toBe($fill);
+
+    Livewire::test('genealogy.person-card', ['personId' => $me->id, 'panel' => true])
+        ->assertSeeHtml(e($fill))
+        ->assertSeeInOrder(['Matka', 'nieznana', 'Uzupełnij']);
+    Livewire::test('pages::genealogy.index')->assertSeeHtml(e($fill));
+
+    Livewire::withQueryParams(['plec' => Sex::Female->value])
+        ->test('pages::genealogy.form', ['person' => $placeholder])
+        ->assertSee('Uzupełnij osobę')
+        ->assertSet('sex', Sex::Female->value)
+        ->assertSet('surname', 'Nowak')
+        ->set('givenName', 'Barbara')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $slots = genealogySlots($me);
+    expect(Person::query()->count())->toBe(3)
+        ->and($placeholder->fresh()->is_unknown)->toBeFalse()
+        ->and($placeholder->fresh()->sex)->toBe(Sex::Female)
+        ->and($slots->mother)->toBeNull()
+        ->and($slots->father->placeholderId)->toBeNull();
+});
+
+test('the person card changes the data in place and refuses what the form refuses', function () {
+    $me = genealogyMe();
+    $mother = genealogyTree()->add($me, Relation::Parent, genealogyPerson('Barbara', Sex::Female));
+    genealogyTree()->saveNotes($mother, 'Nauczycielka.');
+
+    $card = Livewire::test('genealogy.person-card', ['personId' => $mother->id, 'panel' => true])
+        ->assertSet('editing', false)
+        ->call('edit')
+        ->assertSet('editing', true)
+        ->assertSet('givenName', 'Barbara')
+        ->assertSet('sex', Sex::Female->value);
+
+    $mother->update(['birth' => '1952-05-03']);
+    $card->call('edit')->assertSet('birth', '3.05.1952');
+
+    $card->set('birth', 'wiosna')->call('save')->assertHasErrors('form')->assertSet('editing', true);
+    $card->set('birth', '1952')->set('death', '1950')->call('save')->assertHasErrors('form');
+    $card->set('death', '')->set('givenName', '')->set('surname', '')->call('save')->assertHasErrors('form');
+
+    $card->set('givenName', 'Barbara Maria')
+        ->set('surname', 'Nowak')
+        ->set('maidenName', 'Kowalska')
+        ->set('birth', '3.05.1952')
+        ->set('place', 'Tarnów')
+        ->call('save')
+        ->assertHasNoErrors()
+        ->assertSet('editing', false)
+        ->assertDispatched(TreeEvents::CHANGED)
+        ->assertSee('Barbara Maria Nowak')
+        ->assertSee('z d. Kowalska');
+
+    $saved = $mother->fresh();
+    expect($saved->birth)->toBe('1952-05-03')
+        ->and($saved->place)->toBe('Tarnów')
+        ->and($saved->notes)->toBe('Nauczycielka.');
+
+    $card->call('edit')->set('givenName', 'Ktoś inny')->call('cancel')->assertSet('editing', false);
+    expect($mother->fresh()->given_name)->toBe('Barbara Maria');
+});
+
+test('the person card saves the years and the kind of a marriage in place', function () {
+    $me = genealogyMe();
+    $tree = genealogyTree();
+    $wife = $tree->add($me, Relation::Partner, genealogyPerson('Anna', Sex::Female));
+    $stranger = $tree->add($wife, Relation::Parent, genealogyPerson('Jan', Sex::Male));
+    $tree->add($stranger, Relation::Partner, genealogyPerson('Ewa', Sex::Female));
+    $marriage = Marriage::query()->where(Marriage::PERSON_B_COLUMN, $wife->id)->sole();
+    $other = Marriage::query()->where(Marriage::PERSON_A_COLUMN, $stranger->id)->sole();
+
+    $card = Livewire::test('genealogy.person-card', ['personId' => $me->id, 'panel' => true])
+        ->assertSee('1. małżeństwo')
+        ->set("years.{$marriage->id}.start", '2008')
+        ->call('saveYears', $marriage->id)
+        ->assertHasNoErrors()
+        ->assertDispatched(TreeEvents::CHANGED)
+        ->assertSee('od 2008');
+    expect($marriage->fresh()->start_year)->toBe(2008);
+
+    $card->set("years.{$marriage->id}.start", 'dawno')->call('saveYears', $marriage->id)
+        ->assertHasErrors("years.{$marriage->id}");
+    expect($marriage->fresh()->start_year)->toBe(2008);
+
+    $card->set("years.{$marriage->id}.start", '2008')
+        ->call('setStatus', $marriage->id, MarriageStatus::Divorced->value)
+        ->set("years.{$marriage->id}.end", '2015')
+        ->call('saveYears', $marriage->id)
+        ->assertHasNoErrors()
+        ->assertSee('Była żona')
+        ->assertSee('2008–2015');
+    expect($marriage->fresh()->status)->toBe(MarriageStatus::Divorced)
+        ->and($marriage->fresh()->end_year)->toBe(2015);
+
+    $card->set("years.{$other->id}.start", '1970')->call('saveYears', $other->id)
+        ->call('setStatus', $other->id, MarriageStatus::Divorced->value);
+    expect($other->fresh()->start_year)->toBeNull()
+        ->and($other->fresh()->status)->toBe(MarriageStatus::Married);
+});
+
+test('a couple says whether it is a marriage, a divorce or partners, in words and in the drawing', function () {
+    $me = genealogyMe();
+    $tree = genealogyTree();
+    $ex = $tree->add($me, Relation::Partner, genealogyPerson('Anna', Sex::Female), new MarriageYears(1998, 2010));
+    $child = $tree->add(
+        $me,
+        Relation::Child,
+        genealogyPerson('Jan', Sex::Male),
+        otherParent: OtherParent::partner($ex->id),
+    );
+    $tree->changeStatus(Marriage::query()->sole(), MarriageStatus::Divorced);
+
+    Livewire::withQueryParams(['osoba' => $me->id, 'relacja' => Relation::Partner->value])
+        ->test('pages::genealogy.form')
+        ->assertSee('Rodzaj związku')
+        ->set('givenName', 'Ewa')
+        ->set('marriageStatus', MarriageStatus::Partners->value)
+        ->set('weddingYear', '2012')
+        ->call('save')
+        ->assertHasNoErrors();
+    $partner = Person::query()->where('given_name', 'Ewa')->sole();
+
+    expect(Marriage::query()->where(Marriage::PERSON_B_COLUMN, $partner->id)->sole()->status)
+        ->toBe(MarriageStatus::Partners)
+        ->and(MarriageStatus::Divorced->role(Sex::Male))->toBe('Były mąż')
+        ->and(MarriageStatus::Divorced->years(null, 2010))->toBe('rozwód 2010')
+        ->and(genealogyParentsOf($child))->toEqualCanonicalizing([$me->id, $ex->id]);
+
+    Livewire::test('genealogy.person-card', ['personId' => $me->id])
+        ->assertSeeInOrder(['Anna Nowak', 'Była żona', '1998–2010', '1 dziecko'])
+        ->assertSeeInOrder(['Ewa Nowak', 'Partnerka', 'od 2012']);
+    Livewire::withQueryParams(['osoba' => $ex->id])
+        ->test('pages::genealogy.index')
+        ->assertSeeInOrder(['Anna Nowak', 'była żona', 'Karta'])
+        ->assertSeeHtml('data-line="dashed"')
+        ->assertSeeHtml('data-line="dotted"')
+        ->assertSeeHtml('data-break');
+
+    $drawing = app(TreeLayout::class)->arrange($tree->graph(), $me->id);
+    $styles = array_count_values(array_map(fn ($line) => $line->style->value, $drawing->lines));
+    expect($styles[LineStyle::Dashed->value])->toBe(1)
+        ->and($styles[LineStyle::Dotted->value])->toBe(1)
+        ->and($drawing->breaks)->toHaveCount(1)
+        ->and($drawing->people[$child->id]->y)->toBeGreaterThan($drawing->people[$me->id]->y);
+
+    $first = Marriage::query()->where(Marriage::PERSON_B_COLUMN, $ex->id)->sole();
+    Livewire::test('pages::genealogy.form', ['person' => $me])
+        ->set("marriages.{$first->id}.status", MarriageStatus::Married->value)
+        ->call('save')
+        ->assertHasNoErrors();
+    expect($first->fresh()->status)->toBe(MarriageStatus::Married);
 });

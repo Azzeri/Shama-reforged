@@ -39,6 +39,7 @@ final readonly class FamilyGraphLoader
                 $marriage->person_b_id,
                 $marriage->start_year,
                 $marriage->end_year,
+                $marriage->status,
             ))
             ->all();
 

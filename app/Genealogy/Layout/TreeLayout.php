@@ -14,11 +14,11 @@ use App\Genealogy\FamilyGraph;
  */
 final readonly class TreeLayout
 {
-    public const CARD_WIDTH = 168;
+    public const CARD_WIDTH = 184;
 
-    public const CARD_HEIGHT = 60;
+    public const CARD_HEIGHT = 72;
 
-    public const PARTNER_GAP = 24;
+    public const PARTNER_GAP = 32;
 
     public const SIBLING_GAP = 36;
 
@@ -41,6 +41,9 @@ final readonly class TreeLayout
 
     /** A child this close to straight under its parents gets a straight line. */
     private const SNAP = 2;
+
+    /** A divorce mark on a line over the boxes stands this far from the marriage number. */
+    private const BREAK_SHIFT = 22;
 
     /**
      * Constructor
@@ -83,7 +86,7 @@ final readonly class TreeLayout
             $people[$id] = new PlacedPerson($id, $centre - intdiv(self::CARD_WIDTH, 2), $top[$rowOf[$id]], $rowOf[$id]);
         }
 
-        [$coupleLines, $knots] = $this->couples($graph, $x, $rowOf, $index, $top);
+        [$coupleLines, $knots, $breaks] = $this->couples($graph, $x, $rowOf, $index, $top);
 
         return new TreeDrawing(
             $people,
@@ -92,6 +95,7 @@ final readonly class TreeLayout
             max([0, ...$x]) + intdiv(self::CARD_WIDTH, 2),
             $top[count($rows) - 1] + self::CARD_HEIGHT,
             count($rows),
+            $breaks,
         );
     }
 
@@ -227,13 +231,14 @@ final readonly class TreeLayout
      * @param  array<int, int>  $rowOf
      * @param  array<int, int>  $index
      * @param  list<int>  $top
-     * @return array{list<Line>, list<Knot>}
+     * @return array{list<Line>, list<Knot>, list<BreakMark>}
      */
     private function couples(FamilyGraph $graph, array $x, array $rowOf, array $index, array $top): array
     {
         $half = intdiv(self::CARD_WIDTH, 2);
         $lines = [];
         $knots = [];
+        $breaks = [];
 
         foreach ($graph->couples() as $couple) {
             [$left, $right] = $x[$couple['a']] <= $x[$couple['b']]
@@ -244,28 +249,36 @@ final readonly class TreeLayout
             }
             $y = $top[$rowOf[$left]];
             $knotX = intdiv($x[$left] + $x[$right], 2);
+            $edge = $couple['marriage'];
+            $style = $edge === null ? LineStyle::Solid : LineStyle::of($edge->status);
+            $numbered = $edge !== null
+                && max(count($graph->marriagesOf($left)), count($graph->marriagesOf($right))) > 1;
 
             if ($index[$right] - $index[$left] === 1) {
                 $middle = $y + intdiv(self::CARD_HEIGHT, 2);
-                $lines[] = new Line($x[$left] + $half, $middle, $x[$right] - $half, $middle);
+                $lines[] = new Line($x[$left] + $half, $middle, $x[$right] - $half, $middle, $style);
                 $knotY = $y + self::KNOT_DROP;
+                $break = new BreakMark($knotX, $middle);
             } else {
                 $leftIsHub = count($graph->partnersOf($left)) >= count($graph->partnersOf($right));
                 $fromX = $leftIsHub ? $x[$left] + $half - self::ARC_INSET : $x[$left];
                 $toX = $leftIsHub ? $x[$right] : $x[$right] - $half + self::ARC_INSET;
                 $knotY = $y - self::ARC_RISE;
-                $lines[] = new Line($fromX, $y, $fromX, $knotY);
-                $lines[] = new Line($fromX, $knotY, $toX, $knotY);
-                $lines[] = new Line($toX, $knotY, $toX, $y);
+                $lines[] = new Line($fromX, $y, $fromX, $knotY, $style);
+                $lines[] = new Line($fromX, $knotY, $toX, $knotY, $style);
+                $lines[] = new Line($toX, $knotY, $toX, $y, $style);
+                $break = new BreakMark($knotX + ($numbered ? self::BREAK_SHIFT : 0), $knotY);
             }
 
-            $edge = $couple['marriage'];
-            if ($edge !== null && max(count($graph->marriagesOf($left)), count($graph->marriagesOf($right))) > 1) {
+            if ($style === LineStyle::Dashed) {
+                $breaks[] = $break;
+            }
+            if ($numbered) {
                 $leftMarriedMore = count($graph->marriagesOf($left)) >= count($graph->marriagesOf($right));
                 $knots[] = new Knot($knotX, $knotY, $graph->ordinalOf($edge, $leftMarriedMore ? $left : $right));
             }
         }
 
-        return [$lines, $knots];
+        return [$lines, $knots, $breaks];
     }
 }

@@ -3,8 +3,11 @@
 use App\Genealogy\Circle;
 use App\Genealogy\FamilyGraph;
 use App\Genealogy\FamilyTree;
+use App\Genealogy\Layout\LineStyle;
 use App\Genealogy\Layout\TreeDrawing;
 use App\Genealogy\Layout\TreeLayout;
+use App\Genealogy\ParentSlot;
+use App\Genealogy\ParentSlots;
 use App\Genealogy\PersonData;
 use App\Genealogy\Relation;
 use App\Genealogy\RuleViolation;
@@ -115,9 +118,29 @@ new #[Layout('layouts::app')] class extends Component {
         if ($this->focus->is_me) {
             return __('me');
         }
-        $relation = Circle::around($this->graph, $this->people, $this->me)->relationOf($this->focus->id);
+        $role = Circle::around($this->graph, $this->people, $this->me)->roleFor($this->focus->id);
 
-        return $relation === null ? null : Str::lower($relation->role($this->focus->sex));
+        return $role === null ? null : Str::lower($role);
+    }
+
+    /**
+     * The places for a father and a mother the person still has free.
+     */
+    public function parentSlots(int $personId): ParentSlots
+    {
+        return ParentSlots::of($this->graph, $this->people, $personId);
+    }
+
+    /**
+     * The free parent places an unknown placeholder would fill for its first child.
+     *
+     * @return list<ParentSlot>
+     */
+    public function slotsFilledBy(int $placeholderId): array
+    {
+        $childId = $this->graph->childrenOf($placeholderId)[0] ?? null;
+
+        return $childId === null ? [] : $this->parentSlots($childId)->filledBy($placeholderId);
     }
 
     public function select(int $id): void
@@ -243,12 +266,15 @@ new #[Layout('layouts::app')] class extends Component {
         <section>
             <x-ui.eyebrow>{{ __('Parents') }}</x-ui.eyebrow>
             <div class="grid grid-cols-2 gap-2">
+                @php $slots = $this->parentSlots($focus->id); @endphp
                 @foreach ($circle->parents as $parent)
+                @unless ($parent->is_unknown && $slots->holds($parent->id))
                 <x-genealogy.mini wire:key="parent-{{ $parent->id }}" :person="$parent" :role="Relation::Parent->role($parent->sex)" :unknown-label="Relation::Parent->unknownRole($parent->sex)" />
+                @endunless
                 @endforeach
-                @if (count($circle->parents) < 2)
-                <x-genealogy.add-cell :href="$this->addUrl($focus, Relation::Parent)" class="{{ $circle->parents === [] ? 'col-span-2' : '' }}">{{ __('Add a parent') }}</x-genealogy.add-cell>
-                @endif
+                @foreach ($slots->free() as $slot)
+                <x-genealogy.add-cell wire:key="slot-{{ $slot->sex->value }}" :href="$slot->url()" class="{{ $slot->sex === Sex::Male ? 'order-first' : '' }}">{{ $slot->label() }}</x-genealogy.add-cell>
+                @endforeach
             </div>
         </section>
 
@@ -270,7 +296,7 @@ new #[Layout('layouts::app')] class extends Component {
             @if ($circle->unions)
             <div class="grid gap-2 {{ count($circle->unions) > 1 ? 'grid-cols-2' : '' }}">
                 @foreach ($circle->unions as $union)
-                <x-genealogy.mini wire:key="union-{{ $union['partner']->id }}" :person="$union['partner']" :role="implode(' · ', array_filter([Relation::Partner->role($union['partner']->sex), Circle::yearsOf($union)]))" />
+                <x-genealogy.mini wire:key="union-{{ $union['partner']->id }}" :person="$union['partner']" :role="implode(' · ', array_filter([Circle::roleOf($union), Circle::yearsOf($union)]))" />
                 @endforeach
             </div>
             @else
@@ -357,7 +383,13 @@ new #[Layout('layouts::app')] class extends Component {
                 <div x-ref="tree" x-bind:style="{ transform: `translate(${x}px, ${y}px) scale(${scale})` }" class="absolute left-0 top-0 origin-top-left" style="width: {{ $drawing->width + 2 * $pad }}px; height: {{ $drawing->height + 2 * $pad }}px">
                     <svg width="{{ $drawing->width }}" height="{{ $drawing->height }}" viewBox="0 0 {{ $drawing->width }} {{ $drawing->height }}" aria-hidden="true" class="absolute overflow-visible text-field" style="left: {{ $pad }}px; top: {{ $pad }}px" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
                         @foreach ($drawing->lines as $line)
-                        <path d="M{{ $line->x1 }} {{ $line->y1 }} L{{ $line->x2 }} {{ $line->y2 }}" />
+                        <path d="M{{ $line->x1 }} {{ $line->y1 }} L{{ $line->x2 }} {{ $line->y2 }}" @if ($line->style !== LineStyle::Solid) data-line="{{ $line->style->value }}" stroke-dasharray="{{ $line->style === LineStyle::Dashed ? '5 5' : '0.1 5' }}" class="text-ink-soft" @endif />
+                        @endforeach
+                        @foreach ($drawing->breaks as $break)
+                        <g data-break class="text-ink-soft">
+                            <rect x="{{ $break->x - 5 }}" y="{{ $break->y - 3 }}" width="10" height="6" stroke="none" class="fill-field-bg" />
+                            <path d="M{{ $break->x - 5 }} {{ $break->y + 6 }} L{{ $break->x - 1 }} {{ $break->y - 6 }} M{{ $break->x + 1 }} {{ $break->y + 6 }} L{{ $break->x + 5 }} {{ $break->y - 6 }}" />
+                        </g>
                         @endforeach
                         @foreach ($drawing->knots as $knot)
                         <circle cx="{{ $knot->x }}" cy="{{ $knot->y }}" r="9" class="fill-cream" />
@@ -372,10 +404,21 @@ new #[Layout('layouts::app')] class extends Component {
                         $selected = $person->id === $focus->id;
                     @endphp
                     @if ($person->is_unknown)
-                    <a wire:key="box-{{ $person->id }}" href="{{ route('genealogy.edit', ['person' => $person->id]) }}" wire:navigate data-person="{{ $person->id }}" draggable="false" style="{{ $box }}" class="absolute flex items-center gap-2 rounded-xl border border-dashed border-field bg-field-bg px-3 text-muted hover:border-ink-soft">
+                    @php $filled = $this->slotsFilledBy($person->id); @endphp
+                    @if (count($filled) > 1)
+                    <div wire:key="box-{{ $person->id }}" data-person="{{ $person->id }}" style="{{ $box }}" class="absolute flex items-stretch rounded-xl border border-dashed border-field bg-field-bg text-muted">
+                        @foreach ($filled as $slot)
+                        <a href="{{ $slot->url() }}" wire:navigate draggable="false" class="flex min-w-0 flex-1 items-center justify-center gap-1 text-[15px] hover:text-terracotta @if (! $loop->first) border-l border-dashed border-field @endif">
+                            <x-icon.plus class="size-4 shrink-0" />{{ $slot->label() }}
+                        </a>
+                        @endforeach
+                    </div>
+                    @else
+                    <a wire:key="box-{{ $person->id }}" href="{{ $filled ? $filled[0]->url() : route('genealogy.edit', ['person' => $person->id]) }}" wire:navigate data-person="{{ $person->id }}" draggable="false" style="{{ $box }}" class="absolute flex items-center gap-2 rounded-xl border border-dashed border-field bg-field-bg px-3 text-muted hover:border-ink-soft">
                         <x-icon.plus class="size-[18px]" />
-                        <span class="truncate text-[15px]">{{ $this->graph->childrenOf($person->id) ? Relation::Parent->unknownRole($person->sex) : __('Unknown person') }}</span>
+                        <span class="truncate text-[15px]">{{ $this->graph->childrenOf($person->id) ? Relation::Parent->unknownRole($filled ? $filled[0]->sex : $person->sex) : __('Unknown person') }}</span>
                     </a>
+                    @endif
                     @else
                     <button wire:key="box-{{ $person->id }}" type="button" wire:click="select({{ $person->id }})" data-person="{{ $person->id }}" @if ($selected) aria-current="true" @endif style="{{ $box }}" @class([
                         'absolute flex flex-col justify-center gap-0.5 rounded-xl px-3 text-left',
@@ -384,15 +427,17 @@ new #[Layout('layouts::app')] class extends Component {
                         'bg-selected shadow-[0_0_0_3px_var(--color-today-border)]' => $selected,
                         'bg-surface hover:border-ink-soft' => ! $selected,
                     ])>
-                        <span class="w-full truncate text-[15px] font-semibold text-ink">{{ $person->fullName() }}</span>
-                        <span class="w-full truncate text-[13px] text-muted">{{ $person->summary() ?: '—' }}</span>
+                        <span class="line-clamp-2 w-full text-[15px] font-semibold leading-[1.2] text-ink">{{ $person->fullName() }}</span>
+                        <span class="w-full truncate text-[13px] leading-tight text-muted">{{ $person->summary() ?: '—' }}</span>
                     </button>
                     @endif
 
                     @if (! $person->is_unknown && $this->graph->parentsOf($person->id) === [])
-                    <a wire:key="grow-up-{{ $person->id }}" href="{{ $this->addUrl($person, Relation::Parent) }}" wire:navigate draggable="false" style="left: {{ $placed->x + $pad }}px; top: {{ $placed->y + $pad - 27 }}px; width: {{ TreeLayout::CARD_WIDTH }}px" class="absolute flex h-6 items-center justify-center gap-1 text-[13px] text-muted hover:text-terracotta">
-                        <x-icon.plus class="size-3.5" />{{ __('parents') }}
-                    </a>
+                    <div wire:key="grow-up-{{ $person->id }}" style="left: {{ $placed->x + $pad }}px; top: {{ $placed->y + $pad - 27 }}px; width: {{ TreeLayout::CARD_WIDTH }}px" class="absolute flex h-6 items-center justify-center gap-3 text-[13px] text-muted">
+                        @foreach ($this->parentSlots($person->id)->free() as $slot)
+                        <a href="{{ $slot->url() }}" wire:navigate draggable="false" class="flex items-center gap-0.5 hover:text-terracotta"><x-icon.plus class="size-3.5" />{{ Str::lower($slot->label()) }}</a>
+                        @endforeach
+                    </div>
                     @endif
                     @if (! $person->is_unknown && $this->graph->childrenOf($person->id) === [])
                     <a wire:key="grow-down-{{ $person->id }}" href="{{ $this->addUrl($person, Relation::Child) }}" wire:navigate draggable="false" style="left: {{ $placed->x + $pad }}px; top: {{ $placed->y + $pad + TreeLayout::CARD_HEIGHT + 3 }}px; width: {{ TreeLayout::CARD_WIDTH }}px" class="absolute flex h-6 items-center justify-center gap-1 text-[13px] text-muted hover:text-terracotta">
@@ -402,7 +447,7 @@ new #[Layout('layouts::app')] class extends Component {
                     @endforeach
                 </div>
                 <span class="pointer-events-none absolute right-3 top-2.5 rounded-full bg-field-bg/90 px-2 py-0.5 text-[13px] text-muted">{{ trans_choice(':count person|:count people', $known) }} · {{ trans_choice(':count generation|:count generations', $drawing->generations) }}</span>
-                <span class="pointer-events-none absolute bottom-2.5 left-3 rounded-full bg-field-bg/90 px-2 py-0.5 text-[13px] text-muted">{{ __('Drag to move · the mouse wheel zooms · a circle with a number is a further marriage') }}</span>
+                <span class="pointer-events-none absolute bottom-2.5 left-3 rounded-full bg-field-bg/90 px-2 py-0.5 text-[13px] text-muted">{{ __('Drag to move · the mouse wheel zooms · a circle with a number is a further marriage · a broken line is a divorce, a dotted one an unmarried couple') }}</span>
             </div>
         </div>
 

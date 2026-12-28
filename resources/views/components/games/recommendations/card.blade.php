@@ -1,8 +1,11 @@
 @props(['rec'])
 
-{{-- A recommended game: remote cover (opens the gallery), facts, why it is here, the description and the two decisions. --}}
+{{--
+    A recommended game: remote cover (opens the gallery), facts, why it is here, the description and
+    the two decisions. The recommendations page hides the card as soon as a decision is tapped.
+--}}
 @php($shots = count($rec['screenshots'] ?? []))
-<article {{ $attributes->merge(['class' => 'flex min-w-0 flex-col gap-1.5']) }}>
+<article {{ $attributes->merge(['class' => 'flex min-w-0 flex-col gap-1.5']) }} data-rec="{{ $rec['igdbId'] }}" x-bind:hidden="gone['{{ $rec['igdbId'] }}']">
     <button type="button" wire:click="open({{ $rec['igdbId'] }})" title="{{ __('Screenshots and trailer') }}" class="flex flex-col gap-2 text-left">
         <span class="relative block aspect-[3/4] w-full overflow-hidden rounded-[14px] bg-sand">
             @if ($rec['cover'] ?? null)
@@ -31,8 +34,5 @@
     @if ($rec['summary'] ?? null)
     <button type="button" lang="en" x-data="{ open: false }" x-on:click="open = ! open" x-bind:aria-expanded="open" x-bind:title="open ? @js(__('Collapse the description')) : @js(__('Expand the description'))" class="text-left text-[13px] leading-relaxed text-ink-soft" x-bind:class="open ? '' : 'line-clamp-3'">{{ $rec['summary'] }}</button>
     @endif
-    <div class="mt-auto flex flex-wrap gap-2 pt-1.5">
-        <button type="button" wire:click="add({{ $rec['igdbId'] }})" wire:loading.attr="disabled" class="inline-flex h-10 items-center rounded-full bg-terracotta px-3.5 text-[14px] font-semibold whitespace-nowrap text-white transition-colors hover:bg-terracotta-dark disabled:opacity-45">{{ __('To check') }}</button>
-        <button type="button" wire:click="dismiss({{ $rec['igdbId'] }})" wire:loading.attr="disabled" class="inline-flex h-10 items-center rounded-full border border-field bg-surface px-3.5 text-[14px] font-semibold whitespace-nowrap text-ink disabled:opacity-45">{{ __('Dismiss') }}</button>
-    </div>
+    <x-games.recommendations.mark :rec="$rec" class="mt-auto pt-1.5" />
 </article>

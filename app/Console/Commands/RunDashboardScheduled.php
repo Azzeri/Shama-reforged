@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Dashboard\Dashboard;
+use App\Dashboard\Screens\RecommendedGame;
 use DateTimeImmutable;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
@@ -16,7 +17,8 @@ use Throwable;
  * passed (and the next Eneba batch in between), once a day around 18:00 the deal
  * report e-mail, and once a day recommendations
  * and fresh data from the game database for games not owned yet or released in
- * the last three months.
+ * the last three months (first the full data of games added from recommendations
+ * that still wait for it).
  *
  * @author Mariusz Waloszczyk
  */
@@ -116,6 +118,10 @@ final class RunDashboardScheduled extends Command
         $ids = array_map('intval', $statement->fetchAll(PDO::FETCH_COLUMN));
 
         try {
+            $completed = RecommendedGame::completePending();
+            if ($completed > 0) {
+                $this->line(sprintf('Game database: %d games added from recommendations got their data', $completed));
+            }
             $result = Dashboard::refresh()->run($ids);
             Dashboard::putSetting(self::IGDB_REFRESH_AT, date('c'));
             $this->line(sprintf(
