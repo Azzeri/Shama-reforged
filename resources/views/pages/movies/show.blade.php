@@ -26,8 +26,10 @@ new #[Layout('layouts::app')] class extends Component {
 
     public bool $refreshed = false;
 
+    /** A title added without its details gets them when its card is opened. */
     public function mount(MovieTitle $movie): void
     {
+        app(Library::class)->complete($movie);
         $this->movie = $movie;
         $this->watchedOn = $movie->watched_on?->toDateString() ?? '';
         $this->notes = (string) $movie->notes;

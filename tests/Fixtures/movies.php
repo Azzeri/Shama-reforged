@@ -218,6 +218,7 @@ function moviesTitle(string $title, Shelf $shelf = Shelf::WantTogether, array $a
         'media_type' => MediaType::Movie,
         'title' => $title,
         'release_date' => '2010-07-15',
+        'refreshed_at' => '2026-12-20 10:00:00',
         Viewer::Me->stateColumn() => $me,
         Viewer::Partner->stateColumn() => $partner,
     ]);

@@ -2,6 +2,7 @@
 
 use App\Models\MovieRecommendation;
 use App\Models\MovieService;
+use App\Models\MovieTitle;
 use App\Movies\Library;
 use App\Movies\MovieSourceUnavailable;
 use App\Movies\Recommendations;
@@ -12,13 +13,22 @@ use App\Movies\Tmdb\TmdbClient;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Renderless;
 use Livewire\Component;
+
+use function Illuminate\Support\defer;
 
 /**
  * Suggestions of films and series by section; each can go to the library or be dismissed for good.
+ * A decision is one tap: the browser hides the card at once and sends the decisions one after
+ * another without having the page drawn again; the lists are read anew when the taps stop.
  */
 new #[Layout('layouts::app')] class extends Component {
     private const PAGE = 12;
+
+    private const ID = 'id';
+
+    private const ERROR = 'error';
 
     /** @var array<string, int> how many cards each section shows */
     public array $shown = [];
@@ -27,13 +37,6 @@ new #[Layout('layouts::app')] class extends Component {
     public bool $loaded = false;
 
     public ?string $error = null;
-
-    /**
-     * The last decision, to open or undo; a library id means the title was added, none that it was dismissed.
-     *
-     * @var array{ref: string, title: string, id: int|null, shelf: string|null}|null
-     */
-    public ?array $last = null;
 
     public function mount(): void
     {
@@ -82,89 +85,88 @@ new #[Layout('layouts::app')] class extends Component {
         }
     }
 
-    /** Puts the title into the library on the chosen shelf: still ahead or already watched. */
-    public function add(string $ref, string $shelf): void
+    /**
+     * Puts the title into the library on the chosen shelf, from what the suggestion already
+     * holds: nothing is asked of the film database before the answer. The details are read
+     * once the answer has gone out. The browser has hidden the card already, so nothing is drawn.
+     *
+     * @return array{id?: int, error?: string}
+     */
+    #[Renderless]
+    public function add(string $ref, string $shelf): array
     {
-        $rec = $this->find($ref);
+        $suggestion = app(Recommendations::class)->suggestion($ref);
         $target = Shelf::tryFrom($shelf);
-        if ($rec === null || $target === null) {
-            return;
+        if ($suggestion === null || $target === null) {
+            return [self::ERROR => __('This title is no longer among the recommendations.')];
         }
-        $id = null;
-        $added = $this->attempt(static function () use ($rec, $target, &$id): void {
-            $id = app(Library::class)->add($rec->media_type, $rec->tmdb_id, $target)->id;
+
+        try {
+            $id = app(Library::class)->addSuggested($suggestion, $target)->id;
+        } catch (TitleAlreadyInLibrary $e) {
+            return [self::ERROR => $e->getMessage()];
+        }
+        defer(static function () use ($id): void {
+            $title = MovieTitle::query()->find($id);
+            if ($title !== null) {
+                app(Library::class)->complete($title);
+            }
         });
-        if ($added) {
-            $this->last = ['ref' => $ref, 'title' => $rec->title, 'id' => $id, 'shelf' => $target->label()];
-        }
+
+        return [self::ID => $id];
     }
 
-    /** A dismissed title does not come back in the recommendations until it is restored. */
-    public function dismiss(string $ref): void
+    /**
+     * A dismissed title does not come back in the recommendations until it is restored.
+     *
+     * @return array{error?: string}
+     */
+    #[Renderless]
+    public function dismiss(string $ref): array
     {
-        $rec = $this->find($ref);
-        if ($rec === null) {
+        $suggestion = app(Recommendations::class)->suggestion($ref);
+        if ($suggestion === null) {
+            return [self::ERROR => __('This title is no longer among the recommendations.')];
+        }
+        app(Recommendations::class)->dismiss($suggestion->media_type, $suggestion->tmdb_id, $suggestion->title);
+
+        return [];
+    }
+
+    /** Takes the last decision back: the added title leaves the library, the dismissed one returns. */
+    #[Renderless]
+    public function undo(string $ref): void
+    {
+        $suggestion = app(Recommendations::class)->suggestion($ref);
+        if ($suggestion === null) {
             return;
         }
-        $this->error = null;
-        app(Recommendations::class)->dismiss($rec->media_type, $rec->tmdb_id, $rec->title);
-        $this->last = ['ref' => $ref, 'title' => $rec->title, 'id' => null, 'shelf' => null];
-        unset($this->sections);
+        app(Library::class)->find($suggestion->media_type, $suggestion->tmdb_id)?->delete();
+        app(Recommendations::class)->restore($suggestion->media_type, $suggestion->tmdb_id);
     }
 
     public function restore(int $dismissalId): void
     {
         $dismissal = app(Recommendations::class)->dismissed()->firstWhere('id', $dismissalId);
-        if ($dismissal === null) {
-            return;
+        if ($dismissal !== null) {
+            app(Recommendations::class)->restore($dismissal->media_type, $dismissal->tmdb_id);
         }
-        app(Recommendations::class)->restore($dismissal->media_type, $dismissal->tmdb_id);
-        if (($this->last['ref'] ?? null) === $dismissal->media_type->value.'-'.$dismissal->tmdb_id) {
-            $this->last = null;
-        }
-        unset($this->sections);
-    }
-
-    public function undoDismiss(): void
-    {
-        $rec = MovieRecommendation::query()->get()
-            ->first(fn (MovieRecommendation $rec): bool => $rec->reference() === ($this->last['ref'] ?? null));
-        if ($rec !== null) {
-            app(Recommendations::class)->restore($rec->media_type, $rec->tmdb_id);
-        }
-        $this->last = null;
         unset($this->sections);
     }
 
     /**
      * Runs an action that reaches the film database and turns its failure into a message on the page.
      */
-    private function attempt(callable $action): bool
+    private function attempt(callable $action): void
     {
         $this->error = null;
         try {
             $action();
-
-            return true;
-        } catch (MovieSourceUnavailable|TitleAlreadyInLibrary $e) {
+        } catch (MovieSourceUnavailable $e) {
             $this->error = $e->getMessage();
-
-            return false;
         } finally {
             unset($this->sections);
         }
-    }
-
-    private function find(string $ref): ?MovieRecommendation
-    {
-        foreach ($this->sections as $recs) {
-            $rec = $recs->first(static fn (MovieRecommendation $rec): bool => $rec->reference() === $ref);
-            if ($rec !== null) {
-                return $rec;
-            }
-        }
-
-        return null;
     }
 }; ?>
 
@@ -173,8 +175,14 @@ $service = app(Recommendations::class);
 $computedAt = $service->computedAt();
 $dismissed = $service->dismissed();
 $subscribed = MovieService::subscribedIds();
+$texts = [
+    'added' => __('Added “:title” to “:shelf”.'),
+    'dismissed' => __('Dismissed ":title" – it will not come back in the recommendations.'),
+    'failed' => __('Could not save the changes. Try again.'),
+    'shelves' => collect(Shelf::cases())->mapWithKeys(fn (Shelf $shelf): array => [$shelf->value => $shelf->label()]),
+];
 @endphp
-<section class="w-full space-y-5 lg:max-w-[1180px] lg:space-y-8" wire:init="firstLoad">
+<section class="w-full space-y-5 lg:max-w-[1180px] lg:space-y-8" wire:init="firstLoad" x-data="recommendationMarks(@js($texts))">
     <div class="space-y-3">
         <x-ui.page-header :title="__('Films and series')">
             @if ($this->configured)
@@ -199,22 +207,7 @@ $subscribed = MovieService::subscribedIds();
     <div role="alert" class="rounded-[14px] border border-today-border bg-today px-3.5 py-3 text-[14px] font-medium text-today-ink">{{ $error }}</div>
     @endif
 
-    @if ($last)
-    <div role="status" class="flex items-center gap-3 rounded-[14px] bg-sage-light px-3.5 py-3 text-[14px] text-forest">
-        <span class="min-w-0 flex-1">
-            @if ($last['id'])
-            {{ __('Added “:title” to “:shelf”.', ['title' => $last['title'], 'shelf' => $last['shelf']]) }}
-            @else
-            {{ __('Dismissed ":title" – it will not come back in the recommendations.', ['title' => $last['title']]) }}
-            @endif
-        </span>
-        @if ($last['id'])
-        <a href="{{ route('movies.show', $last['id']) }}" wire:navigate class="shrink-0 text-[14px] font-semibold text-terracotta">{{ __('Open') }}</a>
-        @else
-        <button type="button" wire:click="undoDismiss" wire:loading.attr="disabled" class="shrink-0 text-[14px] font-semibold text-terracotta">{{ __('Undo') }}</button>
-        @endif
-    </div>
-    @endif
+    <div x-show="failure" style="display: none" role="alert" class="rounded-[14px] border border-today-border bg-today px-3.5 py-3 text-[14px] font-medium text-today-ink" x-text="failure"></div>
 
     @if ($this->configured && ! $loaded && $computedAt === null)
     <x-ui.card class="px-4 py-8 text-center">
@@ -228,7 +221,7 @@ $subscribed = MovieService::subscribedIds();
         <div>
             <h2 class="flex items-baseline gap-2 font-fraunces text-[22px] font-semibold text-ink">
                 {{ $section->label() }}
-                <span class="font-sans text-[14px] font-medium text-muted">{{ $items->count() }}</span>
+                <span class="font-sans text-[14px] font-medium text-muted" x-text="left('{{ $section->value }}', {{ $items->count() }})">{{ $items->count() }}</span>
             </h2>
             <p class="text-[13px] text-muted">{{ $section->hint() }}</p>
         </div>
@@ -237,9 +230,9 @@ $subscribed = MovieService::subscribedIds();
             {{ $section === RecommendationSection::ForYou ? __('Nothing yet – rate a few watched titles 7 or higher or add titles you want to watch, then press "Refresh".') : __('No suggestions – press "Refresh".') }}
         </p>
         @else
-        <div class="grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 lg:gap-x-4 xl:grid-cols-6">
+        <div data-section="{{ $section->value }}" class="grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 lg:gap-x-4 xl:grid-cols-6">
             @foreach ($items->take($shown[$section->value]) as $rec)
-            <x-movies.rec-card :rec="$rec" :services="$rec->subscriptionServices($subscribed)" :can-add="$this->configured" wire:key="rec-{{ $section->value }}-{{ $rec->reference() }}" />
+            <x-movies.rec-card :rec="$rec" :services="$rec->subscriptionServices($subscribed)" wire:key="rec-{{ $section->value }}-{{ $rec->reference() }}" />
             @endforeach
         </div>
         @endif
@@ -275,4 +268,137 @@ $subscribed = MovieService::subscribedIds();
     <x-movies.attribution />
 
     <livewire:movies.drawer recommending />
+
+    <template x-if="last">
+        <div role="status" aria-live="polite"
+            class="fixed inset-x-4 z-40 mx-auto flex max-w-xl items-center gap-1 rounded-2xl bg-ink py-1.5 pl-4 pr-1.5 min-h-[52px] text-[14px] leading-snug text-cream shadow-[0_6px_20px_rgba(31,27,22,0.25)] bottom-[calc(5.5rem+env(safe-area-inset-bottom))] lg:bottom-6 lg:left-[320px]">
+            <span class="min-w-0 flex-1" x-text="message(last)"></span>
+            <a x-show="last.id" x-bind:href="@js(route('movies.show', '__id__')).replace('__id__', last.id)" wire:navigate class="flex h-10 shrink-0 items-center rounded-xl px-2.5 text-[14px] font-semibold text-cream">{{ __('Open') }}</a>
+            <button type="button" x-on:click="undo()" class="h-10 shrink-0 rounded-xl px-2.5 text-[14px] font-semibold text-[#F4C7B9] dark:text-terracotta">{{ __('Undo') }}</button>
+        </div>
+    </template>
 </section>
+
+@script
+<script>
+    const IDLE = 900;
+
+    /**
+     * One-tap decisions about suggestions. A tap hides the card at once; the decisions go to the
+     * server one after another, so none is lost however fast they come, and the server draws
+     * nothing for them. When the taps stop the page reads its lists anew, which fills the
+     * freed places. A refused decision brings its card back with the reason.
+     *
+     * The page's $wire is kept from init(): inside a method "this.$wire" is the component of the
+     * tapped button, which is the details panel for its buttons and nothing once the notice is gone.
+     */
+    Alpine.data('recommendationMarks', (texts) => {
+        let wire = null;
+
+        return {
+            gone: {},
+            last: null,
+            failure: null,
+            chain: Promise.resolve(),
+            outstanding: 0,
+            decisions: 0,
+            timer: null,
+            stopListening: null,
+
+            init() {
+                wire = this.$wire;
+                this.stopListening = Livewire.hook('morphed', ({ component }) => {
+                    if (component.id === wire.$id) {
+                        this.gone = { ...this.gone };
+                    }
+                });
+            },
+            destroy() {
+                clearTimeout(this.timer);
+                this.stopListening?.();
+            },
+
+            mark(button, shelf) {
+                const { ref, title } = button.closest('[data-mark]').dataset;
+                this.decide({ ref, title, shelf, id: null }, () => wire.add(ref, shelf));
+            },
+            skip(button) {
+                const { ref, title } = button.closest('[data-mark]').dataset;
+                this.decide({ ref, title, shelf: null, id: null }, () => wire.dismiss(ref));
+            },
+            decide(decision, call) {
+                const number = ++this.decisions;
+                this.failure = null;
+                this.gone[decision.ref] = true;
+                this.last = { ...decision, number };
+                this.send(call).then(
+                    (result) => this.settle(decision.ref, number, result ?? {}),
+                    () => this.settle(decision.ref, number, { error: texts.failed }),
+                );
+            },
+            settle(ref, number, result) {
+                const isLast = this.last?.number === number;
+                if (result.error) {
+                    delete this.gone[ref];
+                    this.failure = result.error;
+                    this.last = isLast ? null : this.last;
+                } else if (isLast) {
+                    this.last.id = result.id ?? null;
+                }
+            },
+            undo() {
+                const { ref } = this.last;
+                this.last = null;
+                this.decisions++;
+                delete this.gone[ref];
+                this.send(() => wire.undo(ref)).then(null, () => { this.failure = texts.failed; });
+            },
+
+            send(call) {
+                clearTimeout(this.timer);
+                this.outstanding++;
+                const sent = this.chain.then(call);
+                this.chain = sent.catch(() => null).then(() => {
+                    this.outstanding--;
+                    this.rest();
+                });
+
+                return sent;
+            },
+            rest() {
+                clearTimeout(this.timer);
+                if (this.outstanding === 0) {
+                    this.timer = setTimeout(() => this.reload(), IDLE);
+                }
+            },
+            reload() {
+                clearTimeout(this.timer);
+                if (this.outstanding > 0) {
+                    return;
+                }
+                const seen = this.decisions;
+                this.outstanding++;
+                this.chain = this.chain.then(() => wire.$refresh()).catch(() => null).then(() => {
+                    this.outstanding--;
+                    if (seen === this.decisions) {
+                        this.gone = {};
+                    } else {
+                        this.rest();
+                    }
+                });
+            },
+
+            left(section, count) {
+                const cards = this.$root.querySelectorAll(`[data-section="${section}"] [data-rec]`);
+
+                return count - Array.from(cards).filter((card) => this.gone[card.dataset.rec]).length;
+            },
+            message(decision) {
+                return decision.shelf === null
+                    ? texts.dismissed.replace(':title', decision.title)
+                    : texts.added.replace(':title', decision.title).replace(':shelf', texts.shelves[decision.shelf]);
+            },
+        };
+    });
+</script>
+@endscript

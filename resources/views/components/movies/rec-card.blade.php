@@ -1,6 +1,9 @@
-@props(['rec', 'services' => [], 'canAdd' => true])
+@props(['rec', 'services' => []])
 
-{{-- A suggested title: poster, facts, why it is here, the services it is on, the description and the decisions. --}}
+{{--
+    A suggested title: poster, facts, why it is here, the services it is on, the description and
+    the decisions. The recommendations page hides the card as soon as a decision is tapped.
+--}}
 @use('App\Movies\MovieSeeds')
 @use('App\Movies\RatingSource')
 @use('App\Movies\RecommendationSection')
@@ -15,7 +18,7 @@ $facts = array_filter([
 ]);
 $ref = $rec->reference();
 @endphp
-<article {{ $attributes->merge(['class' => 'flex min-w-0 flex-col gap-1.5']) }}>
+<article {{ $attributes->merge(['class' => 'flex min-w-0 flex-col gap-1.5']) }} data-rec="{{ $ref }}" x-bind:hidden="gone['{{ $ref }}']">
     <a
         href="{{ route('movies.recommendations', ['film' => $ref]) }}"
         x-data
@@ -38,5 +41,5 @@ $ref = $rec->reference();
     <button type="button" x-data="{ open: false }" x-on:click="open = ! open" x-bind:aria-expanded="open" class="text-left text-[13px] leading-relaxed text-ink-soft" x-bind:class="open ? '' : 'line-clamp-3'">{{ $rec->overview }}</button>
     @endif
     <a href="{{ $rec->trailerUrl() }}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 self-start text-[13px] font-semibold text-terracotta"><span aria-hidden="true">▶</span>{{ __('Trailer') }}</a>
-    <x-movies.rec-actions :ref="$ref" :can-add="$canAdd" class="mt-auto pt-1.5" />
+    <x-movies.mark :ref="$ref" :title="$rec->title" class="mt-auto pt-1.5" />
 </article>

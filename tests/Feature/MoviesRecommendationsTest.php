@@ -7,16 +7,21 @@ use App\Models\MovieRecommendation;
 use App\Models\MovieTitle;
 use App\Models\Setting;
 use App\Models\User;
+use App\Movies\Library;
 use App\Movies\MediaType;
 use App\Movies\Recommendations;
 use App\Movies\RecommendationSection;
 use App\Movies\Shelf;
 use App\Movies\SubscriptionWatch;
+use App\Movies\Viewer;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Defer\DeferredCallbackCollection;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Livewire\Livewire;
+
+use function Illuminate\Support\defer;
 
 require_once __DIR__.'/../Fixtures/movies.php';
 
@@ -204,33 +209,41 @@ test('a dismissed title leaves every section, stays out and can be restored', fu
     moviesRecommendation(1, 'Interstellar');
     moviesRecommendation(1, 'Interstellar', RecommendationSection::Classics);
 
-    $page = Livewire::test('pages::movies.recommendations')
-        ->call('dismiss', 'movie-1')
-        ->assertSee('Odrzucono')
-        ->assertDontSee('TMDB 8,4');
+    $page = Livewire::test('pages::movies.recommendations')->call('dismiss', 'movie-1')->assertReturned([]);
     $dismissal = MovieDismissal::query()->sole();
     expect($dismissal->title)->toBe('Interstellar');
+    $page->call('$refresh')->assertDontSee('TMDB 8,4')->assertSee('Odrzucone (1)');
 
-    $page->call('restore', $dismissal->id)->assertSet('last', null)->assertSee('TMDB 8,4');
-    expect(MovieDismissal::query()->count())->toBe(0);
-
-    $page->call('dismiss', 'movie-1')->call('undoDismiss')->assertSee('TMDB 8,4');
+    $page->call('restore', $dismissal->id)->assertSee('TMDB 8,4');
     expect(MovieDismissal::query()->count())->toBe(0);
 });
 
-test('a suggestion goes to the library on the chosen shelf and leaves the list', function (Shelf $shelf) {
+test('the last dismissal is undone and the title returns', function () {
+    moviesRecommendation(1, 'Interstellar');
+
+    Livewire::test('pages::movies.recommendations')
+        ->call('dismiss', 'movie-1')
+        ->call('undo', 'movie-1')
+        ->call('$refresh')
+        ->assertSee('TMDB 8,4');
+
+    expect(MovieDismissal::query()->count())->toBe(0);
+});
+
+test('one tap puts a suggestion on any shelf without the page being drawn again', function (Shelf $shelf) {
     moviesRecommendation(27205, 'Incepcja');
     moviesFakeIncepcja();
 
-    Livewire::test('pages::movies.recommendations')
-        ->call('add', 'movie-27205', $shelf->value)
-        ->assertSet('error', null)
-        ->assertSee('Dodano „Incepcja” do „'.$shelf->label().'”.')
-        ->assertDontSee('TMDB 8,4');
+    $page = Livewire::test('pages::movies.recommendations')->call('add', 'movie-27205', $shelf->value);
 
-    expect(MovieTitle::query()->sole()->shelves())->toBe([$shelf]);
+    $title = MovieTitle::query()->sole();
+    $page->assertReturned(['id' => $title->id]);
+    expect($title->shelves())->toBe([$shelf])
+        ->and($page->effects)->not->toHaveKey('html');
+    $page->call('$refresh')->assertDontSee('TMDB 8,4');
 })->with([
     'we want to watch' => [Shelf::WantTogether],
+    'I want to watch' => [Shelf::WantMe],
     'the partner wants' => [Shelf::WantPartner],
     'to check' => [Shelf::ToCheck],
     'already watched together' => [Shelf::WatchedTogether],
@@ -238,17 +251,132 @@ test('a suggestion goes to the library on the chosen shelf and leaves the list',
     'already watched by the partner' => [Shelf::WatchedPartner],
 ]);
 
-test('an unknown shelf adds nothing and a failed film database shows a message', function () {
+test('the control offers every decision as a labelled one-tap button with the viewers\' initials', function () {
+    config(['movies.viewers.me' => 'Mariusz', 'movies.viewers.partner' => 'Natalia']);
+    moviesRecommendation(1, 'Interstellar');
+
+    $this->get(route('movies.recommendations'))
+        ->assertOk()
+        ->assertSeeInOrder([
+            'Chcę', "mark(\$el, 'want_together')", 'aria-label="Chcemy obejrzeć: Interstellar"',
+            'aria-label="Chce — Mariusz: Interstellar"', 'aria-label="Chce — Natalia: Interstellar"',
+            'Widziane', 'aria-label="Obejrzane razem: Interstellar"', "mark(\$el, 'watched_me')", '>M<',
+            "mark(\$el, 'watched_partner')", '>N<', "mark(\$el, 'to_check')", 'skip($el)',
+            'aria-label="Odrzuć: Interstellar"',
+        ], false)
+        ->assertDontSee('data-add-menu', false);
+});
+
+test('viewers with the same initial are told apart by a longer beginning of the name', function () {
+    config(['movies.viewers.me' => 'Mariusz', 'movies.viewers.partner' => 'Marta']);
+
+    expect(Viewer::Me->initial())->toBe('Mari')->and(Viewer::Partner->initial())->toBe('Mart');
+});
+
+test('a suggestion is added from its cached data without asking any outside service', function () {
+    Http::fake();
+    moviesService(MOVIES_NETFLIX, 'Netflix');
+    $suggestion = moviesRecommendation(27205, 'Incepcja', attributes: [
+        'providers' => [['id' => MOVIES_NETFLIX, 'name' => 'Netflix', 'logo' => '/netflix.jpg']],
+    ]);
+
+    $title = app(Library::class)->addSuggested($suggestion, Shelf::WantTogether);
+
+    Http::assertNothingSent();
+    expect($title->fresh())
+        ->title->toBe('Incepcja')
+        ->overview->toBe('Opis.')
+        ->poster_path->toBe('/poster-27205.jpg')
+        ->ratings->toBe(['tmdb' => 8.4])
+        ->imdb_id->toBeNull()
+        ->isIncomplete()->toBeTrue()
+        ->and($title->release_date?->toDateString())->toBe('2014-11-05')
+        ->and($title->subscriptionServices([MOVIES_NETFLIX]))->toHaveCount(1)
+        ->and(MovieAvailability::query()->sole()->announced_at)->toBeNull();
+    $this->get(route('movies.index'))->assertOk()->assertSee('Incepcja')->assertDontSee('Nowe w Waszych abonamentach');
+});
+
+test('the details of an added suggestion are read once the answer has gone out', function () {
+    moviesRecommendation(27205, 'Incepcja');
+    moviesFakeIncepcja();
+    $this->swap(DeferredCallbackCollection::class, new DeferredCallbackCollection);
+
+    Livewire::test('pages::movies.recommendations')->call('add', 'movie-27205', Shelf::WantTogether->value);
+    $collected = count(defer());
+    Http::assertNothingSent();
+    defer()->invoke();
+
+    expect($collected)->toBe(1)
+        ->and(MovieTitle::query()->sole())
+        ->isIncomplete()->toBeFalse()
+        ->imdb_id->toBe('tt1375666')
+        ->directors->toBe(['Christopher Nolan'])
+        ->ratings->toMatchArray(['imdb' => 8.8]);
+});
+
+test('a failing film database does not stop a suggestion from being added', function () {
     moviesRecommendation(27205, 'Incepcja');
     Http::fake([MOVIES_TMDB.'*' => Http::response([], 500)]);
 
     Livewire::test('pages::movies.recommendations')
-        ->call('add', 'movie-27205', 'no_such_shelf')
-        ->assertSet('error', null)
         ->call('add', 'movie-27205', Shelf::ToCheck->value)
-        ->assertSee('Baza filmów (TMDB) odrzuciła zapytanie (kod 500).');
+        ->assertReturned(fn (array $result): bool => isset($result['id']));
+    defer()->invoke();
+
+    expect(MovieTitle::query()->sole())->title->toBe('Incepcja')->isIncomplete()->toBeTrue();
+});
+
+test('undoing an add takes the title out of the library and the suggestion returns', function () {
+    moviesRecommendation(27205, 'Incepcja');
+    moviesFakeIncepcja();
+
+    Livewire::test('pages::movies.recommendations')
+        ->call('add', 'movie-27205', Shelf::WatchedMe->value)
+        ->call('undo', 'movie-27205')
+        ->call('$refresh')
+        ->assertSee('TMDB 8,4');
 
     expect(MovieTitle::query()->count())->toBe(0);
+});
+
+test('a refused decision says why and changes nothing', function () {
+    moviesRecommendation(27205, 'Incepcja');
+    moviesTitle('Incepcja', Shelf::WatchedTogether, ['tmdb_id' => 27205]);
+    Http::fake();
+
+    Livewire::test('pages::movies.recommendations')
+        ->call('add', 'movie-27205', Shelf::WantMe->value)
+        ->assertReturned(fn (array $result): bool => str_contains($result['error'], 'Incepcja'))
+        ->call('add', 'movie-27205', 'no_such_shelf')
+        ->assertReturned(['error' => 'Tego tytułu nie ma już w rekomendacjach.'])
+        ->call('add', 'movie-1', Shelf::WantMe->value)
+        ->assertReturned(['error' => 'Tego tytułu nie ma już w rekomendacjach.'])
+        ->call('dismiss', 'movie-1')
+        ->assertReturned(['error' => 'Tego tytułu nie ma już w rekomendacjach.']);
+
+    expect(MovieTitle::query()->sole()->shelves())->toBe([Shelf::WatchedTogether])
+        ->and(MovieDismissal::query()->count())->toBe(0);
+    Http::assertNothingSent();
+});
+
+test('a title added without details gets them when its card or panel opens, and opens without them too', function () {
+    $title = moviesTitle('Incepcja', Shelf::WantTogether, ['tmdb_id' => 27205, 'refreshed_at' => null]);
+    Http::fake([MOVIES_TMDB.'*' => Http::response([], 500)]);
+
+    $this->get(route('movies.show', $title))->assertOk()->assertSee('Incepcja');
+    Livewire::test('movies.drawer')->call('show', 'movie-27205')->assertSee('Chcemy obejrzeć');
+    expect($title->fresh()->isIncomplete())->toBeTrue();
+
+    Http::swap(new Factory);
+    moviesFakeIncepcja();
+    Livewire::test('movies.drawer')->call('show', 'movie-27205')->assertSee(['Reżyseria:', 'Christopher Nolan']);
+    expect($title->fresh()->isIncomplete())->toBeFalse();
+
+    $bare = ['media_type' => 'tv', 'tmdb_id' => 1396, 'refreshed_at' => null];
+    $series = moviesTitle('Breaking Bad', Shelf::WantMe, $bare);
+    Http::fake([MOVIES_TMDB.'tv/1396*' => Http::response(moviesTmdbSeriesDetails())]);
+    $this->get(route('movies.show', $series))->assertOk();
+    expect($series->fresh()->isIncomplete())->toBeFalse();
 });
 
 test('the first visit computes the recommendations once', function () {
@@ -273,11 +401,12 @@ test('the refresh command ends quietly without the key', function () {
     Mail::assertNothingSent();
 });
 
-test('the refresh command updates the titles, pending ones first, and rebuilds the recommendations', function () {
-    config(['movies.refresh_per_run' => 2]);
+test('the refresh command updates titles without details, then pending ones, and rebuilds the lists', function () {
+    config(['movies.refresh_per_run' => 3]);
     Mail::fake();
     $watched = moviesTitle('Obejrzany dawno', Shelf::WatchedTogether, ['tmdb_id' => 1, 'refreshed_at' => '2026-01-01']);
-    $never = moviesTitle('Nigdy nieodświeżany', Shelf::ToCheck, ['tmdb_id' => 2]);
+    $never = moviesTitle('Nigdy nieodświeżany', Shelf::ToCheck, ['tmdb_id' => 2, 'refreshed_at' => null]);
+    $bare = moviesTitle('Obejrzany bez danych', Shelf::WatchedMe, ['tmdb_id' => 5, 'refreshed_at' => null]);
     $older = moviesTitle('Chciany starszy', Shelf::WantMe, ['tmdb_id' => 3, 'refreshed_at' => '2026-06-01']);
     $newer = moviesTitle('Chciany nowszy', Shelf::WantMe, ['tmdb_id' => 4, 'refreshed_at' => '2026-12-01']);
     Http::fake(function (Request $request) {
@@ -296,11 +425,12 @@ test('the refresh command updates the titles, pending ones first, and rebuilds t
     });
 
     $this->artisan('movies:refresh')
-        ->expectsOutputToContain('Refreshed 2 titles.')
+        ->expectsOutputToContain('Refreshed 3 titles.')
         ->expectsOutputToContain('Recommendations rebuilt.')
         ->assertSuccessful();
 
     expect($never->fresh()->title)->toBe('Tytuł 2')
+        ->and($bare->fresh()->title)->toBe('Tytuł 5')
         ->and($older->fresh()->title)->toBe('Tytuł 3')
         ->and($older->fresh()->ratings)->toMatchArray(['imdb' => 8.8])
         ->and($newer->fresh()->title)->toBe('Chciany nowszy')
@@ -401,9 +531,10 @@ test('a suggestion opens in the details panel with data fetched once from the fi
         ->assertSee(['TMDB', '8,4', 'IMDb', '8,8', 'Rotten Tomatoes', '86%', 'Metacritic', '74'])
         ->assertSee(['Gdzie obejrzeć', 'Netflix', 'HBO Max', 'W Waszym abonamencie:', 'bo oglądaliście: Tenet'])
         ->assertSee('https://www.youtube.com/watch?v=official-en')
-        ->assertSee(['Dodaj', 'Już obejrzane', 'Odrzuć'])
-        ->assertSeeHtml("\$parent.add('movie-27205', 'watched_together')")
-        ->assertSeeHtml("\$parent.dismiss('movie-27205')")
+        ->assertSee(['Chcę', 'Widziane', 'Razem', 'Do sprawdzenia', 'Odrzuć'])
+        ->assertSeeHtml('data-ref="movie-27205"')
+        ->assertSeeHtml("mark(\$el, 'watched_together'); close()")
+        ->assertSeeHtml('skip($el); close()')
         ->assertDontSee('Nasze oceny');
     $requests = count(Http::recorded());
     expect($requests)->toBe(2)->and(MovieTitle::query()->count())->toBe(0);

@@ -7,7 +7,6 @@ use App\Movies\Library;
 use App\Movies\MediaType;
 use App\Movies\MovieSourceUnavailable;
 use App\Movies\Shelf;
-use App\Movies\Tmdb\TmdbClient;
 use App\Movies\Viewer;
 use App\Movies\ViewerState;
 use App\Movies\Viewing;
@@ -19,7 +18,8 @@ use Livewire\Component;
 /**
  * Details of one film or series, sliding in over the library or the recommendations. The
  * browser opens the shell at once and asks for the title with show(). A library title comes
- * from the database and its status and ratings are changed in place; any other title is read
+ * from the database (one added without its details gets them now) and its status and ratings
+ * are changed in place; any other title is read
  * from the film database on the spot (the answer is remembered for a day) and, on the
  * recommendations, can be added or dismissed from here.
  */
@@ -45,7 +45,13 @@ new class extends Component {
         }
 
         try {
-            return app(Library::class)->find($type, $tmdbId) ?? app(Library::class)->preview($type, $tmdbId);
+            $title = app(Library::class)->find($type, $tmdbId);
+            if ($title === null) {
+                return app(Library::class)->preview($type, $tmdbId);
+            }
+            app(Library::class)->complete($title);
+
+            return $title;
         } catch (MovieSourceUnavailable $e) {
             $this->error = $e->getMessage();
 
@@ -261,7 +267,7 @@ new class extends Component {
 
         <div class="flex shrink-0 gap-2 border-t border-line bg-surface px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] @if ($inLibrary || ! $recommending) lg:hidden @endif">
             @if ($recommending && $title !== null && ! $inLibrary)
-            <x-movies.rec-actions :ref="$ref" :can-add="app(TmdbClient::class)->configured()" scope="$parent." then="close()" x-show="! loading" />
+            <x-movies.mark :ref="$ref" :title="$title->title" then="close()" x-show="! loading" class="min-w-0 flex-1" />
             @else
             <button type="button" x-on:click="close()" class="h-12 flex-1 rounded-[14px] border border-field bg-surface text-[15px] font-semibold text-ink">{{ __('Close') }}</button>
             @if ($inLibrary)

@@ -63,17 +63,29 @@ enum Shelf: string
     }
 
     /**
-     * Shelves for adding a title that is still ahead: the ones offered on recommendations.
-     *
-     * @return list<self>
+     * The one viewer the shelf belongs to; none for the shelves of both and for "to check".
      */
-    public static function ahead(): array
+    public function viewer(): ?Viewer
     {
-        return [self::WantTogether, self::WantMe, self::WantPartner, self::ToCheck];
+        return match ($this) {
+            self::WantMe, self::WatchedMe => Viewer::Me,
+            self::WantPartner, self::WatchedPartner => Viewer::Partner,
+            default => null,
+        };
     }
 
     /**
-     * Shelves for adding a title that is already behind: offered on recommendations as "already watched".
+     * Shelves of titles somebody wants to watch: one per audience, both viewers first.
+     *
+     * @return list<self>
+     */
+    public static function wanted(): array
+    {
+        return [self::WantTogether, self::WantMe, self::WantPartner];
+    }
+
+    /**
+     * Shelves of titles somebody has already watched: one per audience, both viewers first.
      *
      * @return list<self>
      */

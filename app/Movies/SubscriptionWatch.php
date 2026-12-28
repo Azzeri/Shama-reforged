@@ -66,6 +66,20 @@ final readonly class SubscriptionWatch
     }
 
     /**
+     * Writes down the subscribed services a title is on without calling them news: for a title
+     * that has just come to the library or has just got its details.
+     */
+    public function acknowledge(MovieTitle $title): void
+    {
+        foreach ($title->subscriptionServices(MovieService::subscribedIds()) as $service) {
+            MovieAvailability::query()->firstOrCreate(
+                ['movie_title_id' => $title->id, 'provider_id' => $service['id']],
+                ['provider_name' => $service['name']],
+            );
+        }
+    }
+
+    /**
      * News not dismissed yet, about titles still ahead of somebody.
      *
      * @return Collection<int, MovieAvailability>

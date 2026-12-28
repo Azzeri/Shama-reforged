@@ -12,6 +12,7 @@ use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Suggestions of films and series: titles similar to the ones the viewers liked or plan to
@@ -66,6 +67,20 @@ final readonly class Recommendations
         }
 
         return $sections;
+    }
+
+    /**
+     * The cached suggestion of a title given by its reference, e.g. "movie-603".
+     */
+    public function suggestion(string $reference): ?MovieRecommendation
+    {
+        $type = MediaType::tryFrom(Str::before($reference, '-'));
+        $tmdbId = Str::after($reference, '-');
+
+        return $type === null || ! ctype_digit($tmdbId) ? null : MovieRecommendation::query()
+            ->where('media_type', $type)
+            ->where('tmdb_id', (int) $tmdbId)
+            ->first();
     }
 
     /**

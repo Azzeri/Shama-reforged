@@ -1545,5 +1545,9 @@
     "Cast": "Obsada",
     "Title details": "Szczegóły tytułu",
     "Fetching the details…": "Pobieram szczegóły…",
-    "The details could not be fetched": "Nie udało się pobrać szczegółów"
+    "The details could not be fetched": "Nie udało się pobrać szczegółów",
+    "Want it": "Chcę",
+    "Seen it": "Widziane",
+    "Together": "Razem",
+    "This title is no longer among the recommendations.": "Tego tytułu nie ma już w rekomendacjach."
 }

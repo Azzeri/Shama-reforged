@@ -109,6 +109,15 @@ class MovieTitle extends Model
     }
 
     /**
+     * Added without its details (people, running time, outside ratings, trailer, full
+     * "where to watch"): they have not been read from the film database yet.
+     */
+    public function isIncomplete(): bool
+    {
+        return $this->refreshed_at === null;
+    }
+
+    /**
      * Still ahead of somebody: a viewer wants to watch it or nobody has decided yet.
      */
     public function isPending(): bool
